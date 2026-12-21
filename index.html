@@ -2,12 +2,14 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>AI 全能转换神器 V8.2</title>
+    <title>AI 全能转换神器 V8.3</title>
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
+    <!-- ★ V8.3: html2pdf.js（整图硬切片，会把文字切成两半）→ html2canvas + jsPDF 逐页渲染 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
     <style>
         * { box-sizing: border-box; }
@@ -257,6 +259,65 @@
             background: white; padding: 16px 20px; border-radius: 8px;
             box-shadow: 0 2px 10px rgba(0,0,0,0.1); display: flex; flex-direction: column; gap: 10px;
         }
+
+        /* ═════════════════════════════════════════════════════
+           ★ V8.3 公文版式（党政机关公文格式 GB/T 9704 风格）
+           仅作用于「普通文章转 Word」页：#word-preview 为预览，
+           .gw-page 为 PDF 分页容器；Word 侧由 GONGWEN_CSS 注入同样的样式。
+           大标题：二号(22pt)小标宋居中；正文：三号(16pt)仿宋，首行缩进 2 字、
+           两端对齐、行距固定 28.8 磅（每面约 22 行、每行约 28 字）；
+           一级标题黑体、二级楷体、三/四级仿宋加粗。
+           字体缺失自动回退：小标宋→华文中宋→宋体；仿宋_GB2312→仿宋。
+           ═══════════════════════════════════════════════════ */
+        #word-preview p, .gw-page p {
+            font-family: "仿宋_GB2312", "仿宋", "FangSong", "STFangsong", serif;
+            font-size: 16pt; line-height: 28.8pt; text-indent: 2em;
+            text-align: justify; margin: 0;
+        }
+        #word-preview h1, .gw-page h1 {
+            font-family: "方正小标宋简体", "FZXiaoBiaoSong-B05S", "华文中宋", "STZhongsong", "宋体", "SimSun", serif;
+            font-size: 22pt; font-weight: normal; line-height: 1.5;
+            text-align: center; color: #000; margin: 0 0 28.8pt 0;
+            border: none !important; text-decoration: none !important;
+        }
+        #word-preview h2, .gw-page h2 {
+            font-family: "黑体", "SimHei", "Microsoft YaHei", sans-serif;
+            font-size: 16pt; font-weight: normal; line-height: 28.8pt;
+            text-align: justify; color: #000; margin: 0; border: none !important;
+        }
+        #word-preview h3, .gw-page h3 {
+            font-family: "楷体_GB2312", "楷体", "KaiTi", "STKaiti", serif;
+            font-size: 16pt; font-weight: normal; line-height: 28.8pt;
+            text-align: justify; color: #000; margin: 0;
+        }
+        #word-preview h4, #word-preview h5, #word-preview h6,
+        .gw-page h4, .gw-page h5, .gw-page h6 {
+            font-family: "仿宋_GB2312", "仿宋", "FangSong", serif;
+            font-size: 16pt; font-weight: bold; line-height: 28.8pt;
+            text-align: justify; color: #000; margin: 0;
+        }
+        #word-preview li, .gw-page li {
+            font-family: "仿宋_GB2312", "仿宋", "FangSong", serif;
+            font-size: 16pt; line-height: 28.8pt; text-align: justify; margin: 0;
+        }
+        #word-preview ul, #word-preview ol,
+        .gw-page ul, .gw-page ol { margin: 0; padding-left: 2em; }
+        #word-preview blockquote, .gw-page blockquote {
+            margin: 8pt 2em; font-family: "楷体_GB2312", "楷体", "KaiTi", "STKaiti", serif;
+            font-size: 16pt; line-height: 28.8pt;
+        }
+        #word-preview pre, .gw-page pre {
+            font-family: Consolas, "Courier New", monospace;
+            font-size: 12pt; line-height: 1.5; margin: 8pt 0;
+        }
+        #word-preview table, .gw-page table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
+        #word-preview td, #word-preview th,
+        .gw-page td, .gw-page th {
+            font-family: "仿宋_GB2312", "仿宋", "FangSong", serif;
+            font-size: 12pt; line-height: 1.5; padding: 6px 8px;
+            border: 1px solid #000;
+        }
+        .pdf-page ul, .pdf-page ol { margin: 0; }   /* PDF 分页引擎：单项列表壳去外边距，避免项间出现双倍空隙 */
     </style>
 </head>
 <body>
@@ -268,7 +329,7 @@
     <button class="tab-btn" onclick="switchTab('html', this)">🌐 HTML 代码转 Word</button>
     <button class="tab-btn" onclick="switchTab('voiceover', this)">🎙️ 文本切割</button>
     <button class="tab-btn" onclick="switchTab('compose', this)">🧩 指令合成</button>
-    <span class="version-badge">V8.2</span>
+    <span class="version-badge">V8.3</span>
 </div>
 
 <!-- 1. 普通 Word -->
@@ -279,7 +340,7 @@
             <button class="action-btn clear" onclick="clearContent('word')">清空</button>
         </div>
         <textarea id="word-input" oninput="renderWord(); checkLen(this,'word-len-warn')"
-            placeholder="请粘贴 AI 生成的文章... 支持 $...$ 与 $$...$$ 数学公式（自动转为 ×÷√、上下标等）。文章中的 --- 或 *** 或 &lt;div style=&quot;page-break-after: always;&quot;&gt;&lt;/div&gt; 会生成换页符"></textarea>
+            placeholder="请粘贴 AI 生成的文章... 支持 $...$ 与 $$...$$ 数学公式（自动转为 ×÷√、上下标等）。文章中的 --- 或 *** 或 &lt;div style=&quot;page-break-after: always;&quot;&gt;&lt;/div&gt; 会生成换页符。&#10;本页按公文版式输出：大标题二号小标宋居中，正文三号仿宋，一级标题黑体、二级楷体、三/四级仿宋，A4 版心每面约 22 行×28 字"></textarea>
         <div id="word-len-warn" class="len-warn">⚠️ 内容超过 50,000 字符，预览可能较慢，建议分段处理。</div>
     </div>
     <div class="box">
@@ -470,6 +531,21 @@
 'use strict';
 
 // ══════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════
+// ★ V8.3 更新说明（相对 V8.2 的两项改动 —— 其余逻辑均未改动）
+// 1.【PDF 修复】旧版 html2pdf.js 把整个预览渲染成一张大画布再按 A4 高度硬切片，
+//    切点落在文字行中间，页与页之间会把一行字切成上下两半。现改为自研分页引擎：
+//    先按 A4 版心把内容逐块装填；放不下的段落用 Range API 精确到「行」拆分
+//    （拆点只落在行与行之间）；表格按行拆分（跨页自动重复表头）；列表按项拆分
+//    （有序列表先转显式编号保证续页号连续）；每页单独渲染后逐页写入 jsPDF
+//    —— 从机制上杜绝把文字切成两半。三个 PDF 按钮（普通文章 / 双语分离 /
+//    HTML 代码）全部换用新引擎；组件依赖同步更换：html2pdf.js → html2canvas + jsPDF。
+// 2.【公文版式】普通文章页（预览 + Word + PDF 统一）：大标题二号(22pt)小标宋居中，
+//    正文三号(16pt)仿宋（首行缩进 2 字、两端对齐、行距固定 28.8 磅），一级标题
+//    三号黑体、二级三号楷体、三/四级三号仿宋加粗；页面 A4，公文版心
+//    上3.7/下3.5/左2.8/右2.6 cm（版心 156×225mm，每面约 22 行、每行约 28 字，
+//    撑满版心）。字体未安装时自动回退（小标宋→华文中宋→宋体；仿宋_GB2312→仿宋）。
+//    双语分离 / HTML 代码两页保持原版式不变。
 // ══════════════════════════════════════════════════════
 // ★ V8.2 更新说明（相对 V8.1 的三项改动 —— 其余逻辑均未改动）
 // 1.【加粗修复】「**……。**正文」失效问题：加粗内容以句号/逗号等标点收尾、且
@@ -1199,38 +1275,45 @@ async function extractMhtFromBlob(blob) {
 
 // A4 尺寸（twips）
 var A4_W = '11906', A4_H = '16838';
-var MARGINS = 'w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"';
+// ★ V8.3: 页边距参数化 —— 普通文章页用公文版心（上3.7 右2.6 下3.5 左2.8 cm，版心156×225mm），
+//   其余页面沿用 1 英寸（1440 twips）。换算：1cm ≈ 566.93 twips。
+var DOCX_MARGINS_STD = { top: 1440, right: 1440, bottom: 1440, left: 1440 };
+var DOCX_MARGINS_GW  = { top: 2098, right: 1474, bottom: 1984, left: 1587 };
+function docxMarginsAttr(m) {
+    return 'w:top="' + m.top + '" w:right="' + m.right + '" w:bottom="' + m.bottom + '" w:left="' + m.left + '" w:header="720" w:footer="720" w:gutter="0"';
+}
+var MARGINS = docxMarginsAttr(DOCX_MARGINS_STD);   // 兼容旧引用（若有）
 
 // 生成段间换页段落（Word nextPage section break）
 // ★ V7.9 修复：OOXML 规定 sectPr 内 footerReference 必须排在 type/pgSz/pgMar 之前，
 //   旧版顺序属 schema 违规，部分 Word 版本会提示"文档有问题需要修复"。
-function makePageBreakParagraph(footerRid) {
+function makePageBreakParagraph(footerRid, margins) {
     return '<w:p>' +
         '<w:pPr><w:sectPr>' +
         (footerRid ? '<w:footerReference w:type="default" r:id="' + footerRid + '"/>' : '') +
         '<w:type w:val="nextPage"/>' +
         '<w:pgSz w:w="' + A4_W + '" w:h="' + A4_H + '" w:orient="portrait"/>' +
-        '<w:pgMar ' + MARGINS + '/>' +
+        '<w:pgMar ' + docxMarginsAttr(margins || DOCX_MARGINS_STD) + '/>' +
         '</w:sectPr></w:pPr>' +
         '</w:p>';
 }
 
 // 构建最终 document.xml
-function buildDocumentXml(chunkCount, footerRid) {
+function buildDocumentXml(chunkCount, footerRid, margins) {
     var ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
              'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
     var body = '';
     for (var i = 0; i < chunkCount; i++) {
         body += '<w:altChunk r:id="chunk' + i + '"/>';
        if (i < chunkCount - 1) {
-            body += makePageBreakParagraph(footerRid);
+            body += makePageBreakParagraph(footerRid, margins);
         }
     }
     // 最终 sectPr（含页码 footer 引用）
     var finalSectPr = '<w:sectPr>';
     if (footerRid) finalSectPr += '<w:footerReference w:type="default" r:id="' + footerRid + '"/>';
     finalSectPr += '<w:pgSz w:w="' + A4_W + '" w:h="' + A4_H + '" w:orient="portrait"/>' +
-                   '<w:pgMar ' + MARGINS + '/>' +
+                   '<w:pgMar ' + docxMarginsAttr(margins || DOCX_MARGINS_STD) + '/>' +
                    '</w:sectPr>';
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
            '<w:document ' + ns + '><w:body>' + body + finalSectPr + '</w:body></w:document>';
@@ -1290,9 +1373,10 @@ var ROOT_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '</Relationships>';
 
 // ★ 主函数：把含 WORD_PB 占位的 HTML 按段拆分，生成多 altChunk docx
-async function downloadDocxMultiChunk(bodyContent, filename, extraCss) {
+async function downloadDocxMultiChunk(bodyContent, filename, extraCss, margins) {
     if (typeof htmlDocx === 'undefined') { alert('html-docx-js 库未加载，请检查网络后刷新。'); return; }
     if (typeof JSZip === 'undefined') { alert('JSZip 库未加载，请检查网络后刷新。'); return; }
+    var m = margins || DOCX_MARGINS_STD;
 
     // 1. 按 WORD_PB 分割 HTML
     var segments = bodyContent.split(WORD_PB).map(function(s){ return s.trim(); }).filter(function(s){ return s.length > 0; });
@@ -1304,7 +1388,7 @@ async function downloadDocxMultiChunk(bodyContent, filename, extraCss) {
         for (var i = 0; i < segments.length; i++) {
             var segBlob = htmlDocx.asBlob(buildFullHtml(segments[i], extraCss), {
                 orientation: 'portrait',
-                margins: { top: 1440, right: 1440, bottom: 1440, left: 1440 }
+                margins: { top: m.top, right: m.right, bottom: m.bottom, left: m.left }
             });
             var mhtData = await extractMhtFromBlob(segBlob);
             mhtBuffers.push(mhtData);
@@ -1320,7 +1404,7 @@ async function downloadDocxMultiChunk(bodyContent, filename, extraCss) {
         }
 
         // 写入 document.xml（含多 altChunk + 段间 nextPage sectPr + A4）
-        zip.file('word/document.xml', buildDocumentXml(mhtBuffers.length, footerRid));
+        zip.file('word/document.xml', buildDocumentXml(mhtBuffers.length, footerRid, m));
 
         // 写入页码 footer
         zip.file('word/footer1.xml', FOOTER_XML);
@@ -1385,16 +1469,17 @@ async function addPageNumberToDocx(blob) {
     } catch (e) { console.warn('Word 页码注入失败:', e); return blob; }
 }
 
-async function downloadDocx(bodyContent, filename, extraCss) {
+async function downloadDocx(bodyContent, filename, extraCss, margins) {
+    var m = margins || DOCX_MARGINS_STD;
     // ★ V7.8: 有分页符时走多段合并路径，无分页符退回单段路径（兼容旧逻辑）
     if (bodyContent.indexOf(WORD_PB) !== -1) {
-        return downloadDocxMultiChunk(bodyContent, filename, extraCss);
+        return downloadDocxMultiChunk(bodyContent, filename, extraCss, m);
     }
     // 单段：无分页符，走原有路径（加页码+A4）
     if (typeof htmlDocx === 'undefined') { alert('html-docx-js 库未加载，请检查网络后刷新。'); return; }
     var blob = htmlDocx.asBlob(buildFullHtml(bodyContent, extraCss), {
         orientation: 'portrait',
-        margins: { top: 1440, right: 1440, bottom: 1440, left: 1440 }
+        margins: { top: m.top, right: m.right, bottom: m.bottom, left: m.left }
     });
     blob = await addPageNumberToDocx(blob);
     triggerDownload(blob, filename.replace(/\.doc$/, '.docx'));
@@ -1502,71 +1587,324 @@ function triggerDownload(blob, filename) {
     setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 300);
 }
 
-// ════════════════════════════════════════════════════
-// ★ V8.2: PDF 下载 —— 三个转 Word 页面（普通文章 / 双语分离 / HTML 代码）
-// html2pdf.js（html2canvas + jsPDF）把预览区克隆到离屏容器整体渲染为
-// A4 纵向 PDF；预览里的「分页虚线」在 PDF 中转换为真实分页。
-// ════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════
+// ★ V8.3: PDF 下载 —— 自研分页引擎（三个转 Word 页面通用）
+// ─────────────────────────────────────────────────────
+// 旧版用 html2pdf.js 把整个预览渲染成一张大画布再按 A4 高度硬切片，
+// 切点常落在文字行中间，页与页之间把一行字切成上下两半。
+// 新引擎改为「先排版、后渲染」：
+//   1) 克隆预览内容到离屏容器；
+//   2) 按 A4 版心逐块装填（段落/标题/列表项/图片整块优先）；
+//   3) 放不下的块用 Range API 精确到「行」拆分 —— 拆点永远在行与行之间；
+//      表格按行拆分（跨页自动重复表头）；列表按项拆分（有序列表先转显式编号）；
+//   4) 预览里的「分页虚线」转为强制分页；
+//   5) 每页单独 html2canvas 渲染、逐页写入 jsPDF。
+// ══════════════════════════════════════════════════════
 function _setPdfBtnBusy(btn, busy) {
     if (!btn) return;
     btn.disabled = busy;
     btn.textContent = busy ? '⏳ 生成中...' : '📄 下载 PDF';
 }
-function generatePdfFromPreview(previewId, filename, btn) {
-    if (typeof html2pdf === 'undefined') { alert('PDF 组件（html2pdf.js）未加载，请检查网络后刷新页面。'); return; }
+
+// PDF 页面几何（mm）：标准页沿用旧版边距；公文页按 GB/T 9704 版心
+var PDF_PAGE_STD = { top: 12, right: 12, bottom: 15, left: 12 };
+var PDF_PAGE_GW  = { top: 37, right: 26, bottom: 35, left: 28 };
+
+// 判断是否为强制分页标记（预览分页虚线 / 内联 page-break-after div）
+function _pdfIsBreakMarker(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.classList && el.classList.contains('page-break-line')) return true;
+    var st = el.getAttribute && el.getAttribute('style');
+    return !!(st && /page-break-after\s*:\s*always/i.test(st));
+}
+
+// 预处理：有序列表编号转显式文本 + 顶层列表拆成「每项一个壳」
+// （浏览器无法跨元素给 <ol> 续号，显式编号后列表才能按项跨页；拆壳后每项
+//   独立成块，分页器可在项与项之间换页，保留原列表标签使项目符号照常显示）
+function _pdfPrepareLists(root) {
+    Array.prototype.slice.call(root.querySelectorAll('ol')).forEach(function (ol) {
+        ol.style.listStyle = 'none';
+        var n = 0;
+        Array.prototype.slice.call(ol.children).forEach(function (li) {
+            if (li.tagName !== 'LI') return;
+            n++;
+            var num = document.createElement('span');
+            num.textContent = n + '. ';
+            li.insertBefore(num, li.firstChild);
+        });
+    });
+    Array.prototype.slice.call(root.children).filter(function (t) {
+        return t.tagName === 'UL' || t.tagName === 'OL';
+    }).forEach(function (list) {
+        if (!list.parentNode) return;
+        var frag = document.createDocumentFragment();
+        Array.prototype.slice.call(list.children).forEach(function (item) {
+            var shell = list.cloneNode(false);
+            shell.appendChild(item);
+            frag.appendChild(shell);
+        });
+        list.parentNode.replaceChild(frag, list);
+    });
+}
+
+// 顶层连续行内节点（裸文本/行内元素）包成块级 div，保证分页器拿到的都是块
+function _pdfNormalizeBlocks(root) {
+    var out = [], run = [];
+    function flushRun() {
+        if (!run.length) return;
+        var wrap = document.createElement('div');
+        run.forEach(function (n) { wrap.appendChild(n); });
+        run = [];
+        out.push(wrap);
+    }
+    Array.prototype.slice.call(root.childNodes).forEach(function (n) {
+        if (n.nodeType === 3) { if (n.nodeValue.trim().length) run.push(n); return; }
+        if (n.nodeType !== 1) return;
+        var disp = 'block';
+        try { disp = getComputedStyle(n).display; } catch (e) {}
+        if (disp === 'inline' || disp === 'inline-block') run.push(n);
+        else { flushRun(); out.push(n); }
+    });
+    flushRun();
+    return out;
+}
+
+// 用 Range 把 el 截断到 pageBottom 上方的最后一行；返回含剩余内容的新元素，
+// 失败（一行都放不下 / 无文本）返回 null。拆点取「整行」边界，绝无半行字。
+function _pdfSplitAtBottom(el, pageBottom, EPS) {
+    var texts = [];
+    (function collect(node) {
+        for (var i = 0; i < node.childNodes.length; i++) {
+            var c = node.childNodes[i];
+            if (c.nodeType === 3) { if (c.nodeValue.length) texts.push(c); }
+            else if (c.nodeType === 1 && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE') collect(c);
+        }
+    })(el);
+    if (!texts.length) return null;
+    var lens = texts.map(function (t) { return t.nodeValue.length; });
+    var total = 0; for (var i = 0; i < lens.length; i++) total += lens[i];
+    function locate(g) {
+        for (var k = 0; k < texts.length; k++) {
+            if (g < lens[k]) return [texts[k], g];
+            g -= lens[k];
+        }
+        return [texts[texts.length - 1], lens[lens.length - 1]];
+    }
+    var range = document.createRange();
+    function bottomAt(g) {   // range 覆盖前 g 个字符时最后一行的底部坐标（随 g 单调不减 → 可二分）
+        try {
+            var loc = locate(g);
+            range.setStart(texts[0], 0);
+            range.setEnd(loc[0], loc[1]);
+            return range.getBoundingClientRect().bottom;
+        } catch (e) { return Infinity; }
+    }
+    if (bottomAt(total) <= pageBottom + EPS) return null;   // 整块其实放得下（双保险）
+    if (bottomAt(1) > pageBottom + EPS) return null;      // 连第一行都放不下 → 整块挪页
+    var lo = 1, hi = total;                                // bottomAt(lo) ≤ P < bottomAt(hi)
+    while (hi - lo > 1) {
+        var mid = (lo + hi) >> 1;
+        if (bottomAt(mid) <= pageBottom + EPS) lo = mid; else hi = mid;
+    }
+    var cut = locate(lo);
+    var restRange = document.createRange();
+    restRange.setStart(cut[0], cut[1]);
+    restRange.setEnd(el, el.childNodes.length);
+    var frag = restRange.extractContents();
+    var rest = el.cloneNode(false);       // 复制原标签/类/样式，加粗等行内格式由 fragment 原样带过去
+    rest.appendChild(frag);
+    // 截断点若恰好停在 <br>/空白前，本页尾部会多出一段放不下的空行 —— 逐个剥掉
+    var guard = 6;
+    while (guard-- > 0 && el.lastChild && el.getBoundingClientRect().bottom > pageBottom + EPS) {
+        var last = el.lastChild;
+        if ((last.nodeType === 1 && last.tagName === 'BR') ||
+            (last.nodeType === 3 && !last.nodeValue.trim()) ||
+            (last.nodeType === 1 && !last.textContent.trim() && !last.querySelector('img,canvas,svg,hr,table'))) {
+            el.removeChild(last); continue;
+        }
+        break;
+    }
+    var g2 = 4;
+    while (g2-- > 0 && rest.firstChild) {
+        var first = rest.firstChild;
+        if ((first.nodeType === 1 && first.tagName === 'BR') || (first.nodeType === 3 && !first.nodeValue.trim())) {
+            rest.removeChild(first); continue;
+        }
+        break;
+    }
+    el.style.marginBottom = '0'; rest.style.marginTop = '0';
+    try { el.style.textAlignLast = 'justify'; } catch (e) {}   // 截断行保持两端对齐（公文惯例）
+    return rest;
+}
+
+// 核心分页器：把 blocks 逐块装进一页页固定尺寸容器，返回页元素数组
+function _pdfPaginate(cloneRoot, pagesHolder, cwPx, chPx, pageClass) {
+    var EPS = 0.6;
+    var pages = [];
+    var pageEl = null, pageBottom = 0;
+
+    function newPage() {
+        pageEl = document.createElement('div');
+        pageEl.className = (pageClass || 'word-style') + ' pdf-page';
+        pageEl.style.cssText = 'width:' + cwPx + 'px;height:' + chPx + 'px;overflow:hidden;background:#fff;';
+        pagesHolder.appendChild(pageEl);
+        pages.push(pageEl);
+        pageBottom = pageEl.getBoundingClientRect().bottom;
+    }
+
+    // 表格按行拆分：thead 跨页自动重复，正文行放不下即换页重建表壳
+    function placeTable(tbl) {
+        var theadSet = [];
+        if (tbl.tHead) {
+            for (var h = 0; h < tbl.tHead.rows.length; h++) theadSet.push(tbl.tHead.rows[h]);
+        }
+        var headerRows = theadSet.map(function (r) { return r.cloneNode(true); });
+        var colgroup = tbl.querySelector('colgroup');
+        var bodyRows = Array.prototype.slice.call(tbl.rows).filter(function (r) { return theadSet.indexOf(r) === -1; });
+        function makeShell() {
+            var shell = tbl.cloneNode(false);
+            if (colgroup) shell.appendChild(colgroup.cloneNode(true));
+            for (var x = 0; x < headerRows.length; x++) shell.appendChild(headerRows[x].cloneNode(true));
+            return shell;
+        }
+        var shell = makeShell();
+        pageEl.appendChild(shell);
+        var placed = 0, idx = 0;
+        while (idx < bodyRows.length) {
+            var tr = bodyRows[idx];
+            shell.appendChild(tr);
+            if (tr.getBoundingClientRect().bottom <= pageBottom + EPS) { placed++; idx++; continue; }
+            shell.removeChild(tr);
+            if (placed === 0 && shell.parentNode) shell.parentNode.removeChild(shell);   // 表壳还没放任何行：别在旧页留下半个表头
+            newPage();
+            shell = makeShell();
+            pageEl.appendChild(shell);
+            shell.appendChild(tr);
+            placed = 1;
+            idx++;       // 单行超过整页高的极端情况：独占一页，超出部分裁掉
+        }
+    }
+
+    newPage();
+    var queue = _pdfNormalizeBlocks(cloneRoot);
+
+    while (queue.length) {
+        var b = queue.shift();
+
+        if (_pdfIsBreakMarker(b)) { newPage(); continue; }                    // 强制分页标记（--- / 分页 div）
+
+        if (b.nodeType === 1 && b.tagName === 'TABLE') { placeTable(b); continue; }
+
+        pageEl.appendChild(b);
+        if (b.getBoundingClientRect().bottom <= pageBottom + EPS) continue;  // 整块放得下
+
+        // 放不下：先在本页剩余空间里按「行」拆，剩余内容回队列下一页续排
+        var rest = _pdfSplitAtBottom(b, pageBottom, EPS);
+        if (rest) { queue.unshift(rest); continue; }
+
+        // 一行都放不下（或无文本）→ 整块挪到新页
+        pageEl.removeChild(b);
+        newPage();
+        pageEl.appendChild(b);
+        if (b.getBoundingClientRect().bottom <= pageBottom + EPS) continue;
+        rest = _pdfSplitAtBottom(b, pageBottom, EPS);                         // 超过一整页高的块继续拆
+        if (rest) queue.unshift(rest);
+        // 无文本且超高（如整页大图）：留在本页，超出部分裁掉（罕见）
+    }
+
+    // 去掉首尾空页
+    function hasContent(p) { return p.textContent.trim().length > 0 || !!p.querySelector('img,canvas,svg,table'); }
+    while (pages.length && !hasContent(pages[0])) pages.shift();
+    while (pages.length && !hasContent(pages[pages.length - 1])) pages.pop();
+    return pages;
+}
+
+async function _generatePdfFromPreview(previewId, filename, btn, page, pageClass) {
+    if (typeof html2canvas === 'undefined' || typeof jspdf === 'undefined') {
+        alert('PDF 组件（html2canvas / jsPDF）未加载，请检查网络后刷新页面。'); return;
+    }
     var src = document.getElementById(previewId);
     if (!src) return;
     if (!src.innerHTML.replace(/<[^>]*>/g, '').trim()) { alert('预览为空，请先在左侧输入内容。'); return; }
     _setPdfBtnBusy(btn, true);
 
-    // 克隆预览区到离屏容器：解除预览框的滚动/裁剪，长文档才能完整导出
-    var holder = document.createElement('div');
-    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:704px;background:#fff;';
-    var clone = src.cloneNode(true);
-    clone.removeAttribute('id');
-    clone.style.cssText = 'width:704px;height:auto;max-height:none;overflow:visible;padding:0;border:none;background:#fff;';
-    // 预览专用分页虚线 → PDF 真实分页（html2pdf__page-break 类 + CSS page-break 双保险）
-    var visualBreaks = clone.querySelectorAll('.page-break-line');
-    for (var i = 0; i < visualBreaks.length; i++) {
-        var pb = document.createElement('div');
-        pb.className = 'html2pdf__page-break';
-        pb.style.pageBreakBefore = 'always';
-        pb.style.breakBefore = 'page';
-        pb.style.height = '1px';
-        visualBreaks[i].parentNode.replaceChild(pb, visualBreaks[i]);
-    }
-    holder.appendChild(clone);
-    document.body.appendChild(holder);
-    var cleanup = function () { if (holder.parentNode) holder.parentNode.removeChild(holder); _setPdfBtnBusy(btn, false); };
+    var holder = null;
+    try {
+        var MM = 96 / 25.4;                                          // 1mm 的 CSS 像素数
+        var mL = page.left, mR = page.right, mT = page.top, mB = page.bottom;
+        var cwMm = 210 - mL - mR, chMm = 297 - mT - mB;              // 版心尺寸
+        var cwPx = cwMm * MM, chPx = chMm * MM;
 
-    html2pdf().set({
-        margin: [12, 12, 15, 12],
-        filename: filename,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
-        pagebreak: { mode: ['css', 'legacy'] }
-    }).from(clone).save().then(function () { cleanup(); }, function (err) {
-        cleanup();
+        holder = document.createElement('div');
+        holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + cwPx + 'px;background:#fff;';
+        var clone = src.cloneNode(true);
+        clone.removeAttribute('id');
+        clone.style.cssText = 'width:auto;height:auto;max-height:none;overflow:visible;padding:0;border:none;margin:0;background:#fff;';
+        holder.appendChild(clone);
+        // 分页容器独立于内容克隆（绝对定位），装填过程中互不影响坐标
+        var pagesHolder = document.createElement('div');
+        pagesHolder.style.cssText = 'position:absolute;top:0;left:0;width:' + cwPx + 'px;';
+        holder.appendChild(pagesHolder);
+        document.body.appendChild(holder);
+
+        _pdfPrepareLists(clone);                                      // 列表先转成可跨页续排的形式
+        var pages = _pdfPaginate(clone, pagesHolder, cwPx, chPx, pageClass);
+        if (clone.parentNode) holder.removeChild(clone);             // 内容已全部移入分页容器
+
+        var jsPDFCtor = window.jspdf.jsPDF;
+        var pdf = new jsPDFCtor({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+        for (var i = 0; i < pages.length; i++) {
+            var canvas = await html2canvas(pages[i], {
+                scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false
+            });
+            if (i > 0) pdf.addPage('a4', 'portrait');
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.96), 'JPEG', mL, mT, cwMm, chMm);
+        }
+        triggerDownload(pdf.output('blob'), filename);
+    } catch (err) {
+        console.error('PDF 生成失败:', err);
         alert('PDF 生成失败：' + ((err && err.message) || String(err)));
-    });
+    } finally {
+        if (holder && holder.parentNode) holder.parentNode.removeChild(holder);
+        _setPdfBtnBusy(btn, false);
+    }
 }
+
 function downloadWordPdf(btn) {
-    generatePdfFromPreview('word-preview',
-        (extractEnglishFilename(document.getElementById('word-input').value) || 'AI_Article') + '.pdf', btn);
+    // 公文版心：上37 下35 左28 右26 mm（版心 156×225mm，每面约 22 行×28 字）
+    _generatePdfFromPreview('word-preview',
+        (extractEnglishFilename(document.getElementById('word-input').value) || 'AI_Article') + '.pdf',
+        btn, PDF_PAGE_GW, 'word-style gw-page');
 }
 function downloadSplitPdf(btn) {
-    generatePdfFromPreview('split-preview',
-        (extractEnglishFilename(document.getElementById('split-input').value) || 'Bilingual_Split_Doc') + '.pdf', btn);
+    _generatePdfFromPreview('split-preview',
+        (extractEnglishFilename(document.getElementById('split-input').value) || 'Bilingual_Split_Doc') + '.pdf',
+        btn, PDF_PAGE_STD, 'word-style');
 }
 function downloadHtmlPdf(btn) {
-    generatePdfFromPreview('html-preview',
-        (extractEnglishFilename(document.getElementById('html-input').value) || 'HTML_to_Doc') + '.pdf', btn);
+    _generatePdfFromPreview('html-preview',
+        (extractEnglishFilename(document.getElementById('html-input').value) || 'HTML_to_Doc') + '.pdf',
+        btn, PDF_PAGE_STD, 'word-style');
 }
 
 // ══════════════════════════════════════════════════════
 // 1. 普通文章转 Word
 // ══════════════════════════════════════════════════════
+// ★ V8.3: 公文版式 CSS —— 仅普通文章页注入 Word：
+//   大标题二号(22pt)小标宋居中；正文三号(16pt)仿宋（首行缩进 2 字、两端对齐、
+//   行距固定 28.8 磅 ≈ 每面 22 行）；一级黑体 / 二级楷体 / 三四级仿宋加粗。
+//   字体未安装时 Word 自动回退（小标宋→华文中宋→宋体；仿宋_GB2312→仿宋）。
+var GONGWEN_CSS =
+    'body{font-family:"仿宋_GB2312","仿宋","FangSong",serif;}' +
+    'p{font-family:"仿宋_GB2312","仿宋","FangSong",serif;font-size:16pt;line-height:28.8pt;text-indent:2em;mso-char-indent-count:2;text-align:justify;margin:0;}' +
+    'h1{font-family:"方正小标宋简体","FZXiaoBiaoSong-B05S","华文中宋","STZhongsong","宋体","SimSun",serif;font-size:22pt;line-height:1.5;font-weight:normal;text-align:center;color:#000;margin:0 0 28.8pt 0;}' +
+    'h2{font-family:"黑体","SimHei",sans-serif;font-size:16pt;line-height:28.8pt;font-weight:normal;text-align:justify;color:#000;margin:0;}' +
+    'h3{font-family:"楷体_GB2312","楷体","KaiTi",serif;font-size:16pt;line-height:28.8pt;font-weight:normal;text-align:justify;color:#000;margin:0;}' +
+    'h4,h5,h6{font-family:"仿宋_GB2312","仿宋","FangSong",serif;font-size:16pt;line-height:28.8pt;font-weight:bold;text-align:justify;color:#000;margin:0;}' +
+    'li{font-family:"仿宋_GB2312","仿宋","FangSong",serif;font-size:16pt;line-height:28.8pt;text-align:justify;margin:0;}' +
+    'ul,ol{margin:0;padding-left:2em;}' +
+    'td,th{font-family:"仿宋_GB2312","仿宋","FangSong",serif;font-size:12pt;line-height:1.5;padding:6px 8px;}';
+
 function preprocessPageBreaks(text) {
     // ★ V8.0: 单独成行的 --- / *** / ___ 若紧跟正文行，marked 会把上一行解析成 setext h2 而非 <hr>；
     //          给这类分隔线前后补空行，确保稳定解析为分页 <hr>
@@ -1584,7 +1922,9 @@ function downloadWord() {
     var input = translateMathSymbols(document.getElementById('word-input').value);
     downloadDocx(
         cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))),
-        (extractEnglishFilename(input) || 'AI_Article') + '.docx'
+        (extractEnglishFilename(input) || 'AI_Article') + '.docx',
+        GONGWEN_CSS,        // ★ V8.3: 公文版式（二号小标宋标题 / 三号仿宋正文 / 分级字体）
+        DOCX_MARGINS_GW     // ★ V8.3: 公文版心 上3.7 右2.6 下3.5 左2.8 cm
     );
 }
 
@@ -1606,7 +1946,7 @@ async function downloadExcel() {
         var input = document.getElementById('excel-input').value;
         var engName = (extractEnglishFilename(input) || 'AI_Complete_Table').substring(0, 80);
         var workbook = new ExcelJS.Workbook();
-        workbook.creator = 'AI 全能转换神器 V8.2'; workbook.created = new Date();
+        workbook.creator = 'AI 全能转换神器 V8.3'; workbook.created = new Date();
         var fixedSheetNames = ['语块', '单词'], usedSheetNames = {};
         Array.from(tables).forEach(function (table, i) {
             var parsed = tableToArray(table);
