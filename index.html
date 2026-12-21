@@ -2,11 +2,12 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>AI 全能转换神器 V8.1</title>
+    <title>AI 全能转换神器 V8.2</title>
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
 
     <style>
         * { box-sizing: border-box; }
@@ -49,6 +50,7 @@
         button.action-btn.purple { background-color: #6B69D6; }
         button.action-btn.orange { background-color: #ff8c00; }
         button.action-btn.clear  { background-color: #d83b01; }
+        button.action-btn.pdf-btn { background-color: #a4262c; }
         button.action-btn:hover  { filter: brightness(1.1); }
         button.action-btn:disabled { opacity: 0.6; cursor: wait; }
         textarea {
@@ -63,10 +65,10 @@
         .word-style p, .word-style li { font-size: 18px; line-height: 1.6; margin-bottom: 15px; text-align: left; }
         .word-style strong { color: #000; font-weight: bold; }
         .word-style h1, .word-style h2, .word-style h3 {
-            text-align: left; color: #2E74B5; border-bottom: none !important; text-decoration: none !important;
+            text-align: left; color: #000; border-bottom: none !important; text-decoration: none !important;
         }
         #excel-preview table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
-        #excel-preview h1, #excel-preview h2, #excel-preview h3, #excel-preview h4 { color: #2E74B5; margin: 20px 0 10px; }
+        #excel-preview h1, #excel-preview h2, #excel-preview h3, #excel-preview h4 { color: #000; margin: 20px 0 10px; }
         #excel-preview th, #excel-preview td {
             border: 1px solid #000; padding: 10px; font-size: 14pt;
             vertical-align: middle; font-family: '宋体';
@@ -266,7 +268,7 @@
     <button class="tab-btn" onclick="switchTab('html', this)">🌐 HTML 代码转 Word</button>
     <button class="tab-btn" onclick="switchTab('voiceover', this)">🎙️ 文本切割</button>
     <button class="tab-btn" onclick="switchTab('compose', this)">🧩 指令合成</button>
-    <span class="version-badge">V8.1</span>
+    <span class="version-badge">V8.2</span>
 </div>
 
 <!-- 1. 普通 Word -->
@@ -285,6 +287,7 @@
             <span>预览:</span><div style="flex:1"></div>
             <span id="docx-lib-status" class="lib-status"></span>
             <button class="action-btn" onclick="downloadWord()">📥 下载 Word (.docx)</button>
+            <button class="action-btn pdf-btn" onclick="downloadWordPdf(this)">📄 下载 PDF</button>
         </div>
         <div id="word-preview" class="preview-area word-style"></div>
     </div>
@@ -324,6 +327,7 @@
         <div class="controls">
             <span>预览:</span><div style="flex:1"></div>
             <button class="action-btn purple" onclick="downloadSplitWord()">📥 下载双语分离文档 (.docx)</button>
+            <button class="action-btn pdf-btn" onclick="downloadSplitPdf(this)">📄 下载 PDF</button>
         </div>
         <div id="split-preview" class="preview-area word-style"></div>
     </div>
@@ -342,6 +346,7 @@
         <div class="controls">
             <span>Word 预览:</span><div style="flex:1"></div>
             <button class="action-btn orange" onclick="downloadHtmlWord()">📥 下载 Word (.docx)</button>
+            <button class="action-btn pdf-btn" onclick="downloadHtmlPdf(this)">📄 下载 PDF</button>
         </div>
         <div id="html-preview" class="preview-area word-style"></div>
     </div>
@@ -464,6 +469,20 @@
 <script>
 'use strict';
 
+// ══════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════
+// ★ V8.2 更新说明（相对 V8.1 的三项改动 —— 其余逻辑均未改动）
+// 1.【加粗修复】「**……。**正文」失效问题：加粗内容以句号/逗号等标点收尾、且
+//    闭合 ** 后紧跟汉字/字母/数字（中文无空格）时，CommonMark 闭合判定使
+//    星号原样输出、无法加粗（句号本身不是问题，** 后是空格/行尾/标点时均
+//    正常）。现于 marked 解析前把这类「必然失效」的加粗/斜体对改写为等价
+//    <strong>/<em>，普通文章 / 表格转 Excel / 双语分离三个走 marked 的页面
+//    统一生效；代码围栏与行内代码不受影响。
+// 2.【新增 PDF】普通文章、双语分离、HTML 代码三个转 Word 页面均新增「📄
+//    下载 PDF」按钮（html2pdf.js，A4 纵向；预览中的分页虚线在 PDF 中
+//    转换为真实分页）。
+// 3.【样式】生成文档与预览的标题颜色由蓝色 #2E74B5 统一改为黑色（Word
+//    模板、word-style / excel-preview 预览标题、Excel 表标题字色）。
 // ══════════════════════════════════════════════════════
 // ★ V8.1 更新说明（相对 V8.0 的精准修复 —— 公式引擎主体 / preprocessPageBreaks / Word 多段合并逻辑均未改动）
 // 1.【HTML 转 Word】extractHtmlDocument 提取 <head> 样式改为剥掉外层 <style> 标签只留纯 CSS，
@@ -1012,6 +1031,69 @@ function disableMarkdownLists(text) {
     return text.replace(/^(\s*\d+)\./gm, '$1\\.');
 }
 
+// ════════════════════════════════════════════════════
+// ★ V8.2: 中文加粗失效修复 ——「**……。**正文」闭合判定问题
+// ──────────────────────────────────────────────────
+// 现象：加粗内容以句号/逗号等标点收尾、且闭合 ** 后紧跟汉字/字母/数字
+// （中文排版无空格）时，marked（遵循 CommonMark 规范）判定该 ** 不能
+// 作为闭合定界符 → 星号原样输出、无法加粗：
+//     **一是扭转汇报与考评导向。**深入实施……  ✗ 星号原样出现
+//     **一是扭转汇报与考评导向。** 深入……  ✓（后面是空格，正常）
+//     **一是扭转汇报与考评导向。**（行尾）     ✓（行尾是空白，正常）
+// 方案：marked 解析前，把这类「按规范必然失效」的加粗/斜体对改写为等价
+// <strong>/<em> 原生 HTML（marked 原样保留），其余情况仍交给 marked。
+// 保护：代码围栏（``` / ~~~）与行内代码（`...`）原样跳过；只在同一行内
+// 配对；闭合后是空格/行尾/标点/星号的不改写（本来就能正常加粗）。
+// ════════════════════════════════════════════════════
+// CommonMark 语义的「标点」字符：ASCII 标点 + 通用标点（‘’“”–—…）+ CJK 标点（。，、《》）+ 全角标点
+var CM_PUNCT_SRC = '!-/:-@\\[-`{-~\\u00A1\\u00A7\\u00B6\\u00B7\\u00BF' +
+    '\\u2010-\\u2027\\u2030-\\u205E\\u3000-\\u303F' +
+    '\\uFF01-\\uFF0F\\uFF1A-\\uFF20\\uFF3B-\\uFF40\\uFF5B-\\uFF65';
+var CM_PUNCT_RE = new RegExp('[' + CM_PUNCT_SRC + ']');
+// 加粗对：闭合 ** 前是标点、后跟非空白/非标点/非星号字符 → CommonMark 无法闭合
+var BROKEN_STRONG_RE = new RegExp('\\*\\*([^*\\n](?:[^*\\n]|\\*(?!\\*))*)\\*\\*(?=[^\\s*' + CM_PUNCT_SRC + '])', 'g');
+// 斜体对：同规则（在加粗之后运行，此时只剩单星号）
+var BROKEN_EM_RE = new RegExp('\\*(?!\\*)([^*\\n]+)\\*(?=[^\\s*' + CM_PUNCT_SRC + '])', 'g');
+
+function _fixCjkEmphasisSegment(seg) {
+    if (seg.indexOf('*') === -1) return seg;
+    seg = seg.replace(BROKEN_STRONG_RE, function (m, body) {
+        return CM_PUNCT_RE.test(body.charAt(body.length - 1)) ? '<strong>' + body + '</strong>' : m;
+    });
+    seg = seg.replace(BROKEN_EM_RE, function (m, body) {
+        return CM_PUNCT_RE.test(body.charAt(body.length - 1)) ? '<em>' + body + '</em>' : m;
+    });
+    return seg;
+}
+function _fixCjkEmphasis(text) {
+    if (!text || text.indexOf('*') === -1) return text;
+    var out = [], i = 0, n = text.length;
+    while (i < n) {
+        // 代码围栏 ``` / ~~~ —— 整块原样跳过（与公式引擎同款扫描）
+        if (text.substr(i, 3) === '```' || text.substr(i, 3) === '~~~') {
+            var fence = text.substr(i, 3);
+            var closeIdx = text.indexOf(fence, i + 3);
+            var endIdx = closeIdx === -1 ? n : closeIdx + 3;
+            out.push(text.substring(i, endIdx)); i = endIdx; continue;
+        }
+        // 行内代码 `...` / ``...`` —— 原样跳过
+        if (text.charAt(i) === '`') {
+            var marker = text.substr(i, 2) === '``' ? '``' : '`';
+            var closeQ = text.indexOf(marker, i + marker.length);
+            var endQ = closeQ === -1 ? n : closeQ + marker.length;
+            out.push(text.substring(i, endQ)); i = endQ; continue;
+        }
+        // 普通文本段：处理到下一个围栏 / 反引号为止
+        var next = n;
+        var f1 = text.indexOf('```', i); if (f1 !== -1 && f1 < next) next = f1;
+        var f2 = text.indexOf('~~~', i); if (f2 !== -1 && f2 < next) next = f2;
+        var f3 = text.indexOf('`', i);   if (f3 !== -1 && f3 < next) next = f3;
+        out.push(_fixCjkEmphasisSegment(text.substring(i, next)));
+        i = next;
+    }
+    return out.join('');
+}
+
 // ══════════════════════════════════════════════════════
 // 文件名提取
 // ══════════════════════════════════════════════════════
@@ -1092,7 +1174,7 @@ function buildFullHtml(bodyContent, extraCss) {
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
         'body{font-family:Calibri,"宋体",sans-serif;font-size:14pt;line-height:1.6;margin:0;}' +
         'p,li{font-size:14pt;line-height:150%;margin-bottom:10pt;text-align:left;}strong{font-weight:bold;}' +
-        'h1,h2,h3,h4,h5{color:#2E74B5;margin-bottom:15pt;}' +
+        'h1,h2,h3,h4,h5{color:#000;margin-bottom:15pt;}' +
         'hr{display:none!important;}' +
         'table{border-collapse:collapse;width:100%;margin:15px 0;}td,th{border:1px solid #000;padding:8px;font-size:14pt;}' +
         'th{background-color:#f2f2f2;font-weight:bold;}' +
@@ -1373,7 +1455,7 @@ function buildExcelWorksheet(ws, titleText, parsed) {
     var titleCell = ws.getCell(1, 1);
     if (cols > 1) { ws.mergeCells(1, 1, 1, cols); }
     titleCell.value = titleText || '';
-    titleCell.font = { name: 'SimSun', size: 20, bold: true, color: { argb: 'FF1F4E79' } };
+    titleCell.font = { name: 'SimSun', size: 20, bold: true, color: { argb: 'FF000000' } };
     titleCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: false };
     titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDEEAF1' } };
     titleCell.border = mkBorder('4472C4');
@@ -1420,6 +1502,68 @@ function triggerDownload(blob, filename) {
     setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 300);
 }
 
+// ════════════════════════════════════════════════════
+// ★ V8.2: PDF 下载 —— 三个转 Word 页面（普通文章 / 双语分离 / HTML 代码）
+// html2pdf.js（html2canvas + jsPDF）把预览区克隆到离屏容器整体渲染为
+// A4 纵向 PDF；预览里的「分页虚线」在 PDF 中转换为真实分页。
+// ════════════════════════════════════════════════════
+function _setPdfBtnBusy(btn, busy) {
+    if (!btn) return;
+    btn.disabled = busy;
+    btn.textContent = busy ? '⏳ 生成中...' : '📄 下载 PDF';
+}
+function generatePdfFromPreview(previewId, filename, btn) {
+    if (typeof html2pdf === 'undefined') { alert('PDF 组件（html2pdf.js）未加载，请检查网络后刷新页面。'); return; }
+    var src = document.getElementById(previewId);
+    if (!src) return;
+    if (!src.innerHTML.replace(/<[^>]*>/g, '').trim()) { alert('预览为空，请先在左侧输入内容。'); return; }
+    _setPdfBtnBusy(btn, true);
+
+    // 克隆预览区到离屏容器：解除预览框的滚动/裁剪，长文档才能完整导出
+    var holder = document.createElement('div');
+    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:704px;background:#fff;';
+    var clone = src.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.style.cssText = 'width:704px;height:auto;max-height:none;overflow:visible;padding:0;border:none;background:#fff;';
+    // 预览专用分页虚线 → PDF 真实分页（html2pdf__page-break 类 + CSS page-break 双保险）
+    var visualBreaks = clone.querySelectorAll('.page-break-line');
+    for (var i = 0; i < visualBreaks.length; i++) {
+        var pb = document.createElement('div');
+        pb.className = 'html2pdf__page-break';
+        pb.style.pageBreakBefore = 'always';
+        pb.style.breakBefore = 'page';
+        pb.style.height = '1px';
+        visualBreaks[i].parentNode.replaceChild(pb, visualBreaks[i]);
+    }
+    holder.appendChild(clone);
+    document.body.appendChild(holder);
+    var cleanup = function () { if (holder.parentNode) holder.parentNode.removeChild(holder); _setPdfBtnBusy(btn, false); };
+
+    html2pdf().set({
+        margin: [12, 12, 15, 12],
+        filename: filename,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
+        pagebreak: { mode: ['css', 'legacy'] }
+    }).from(clone).save().then(function () { cleanup(); }, function (err) {
+        cleanup();
+        alert('PDF 生成失败：' + ((err && err.message) || String(err)));
+    });
+}
+function downloadWordPdf(btn) {
+    generatePdfFromPreview('word-preview',
+        (extractEnglishFilename(document.getElementById('word-input').value) || 'AI_Article') + '.pdf', btn);
+}
+function downloadSplitPdf(btn) {
+    generatePdfFromPreview('split-preview',
+        (extractEnglishFilename(document.getElementById('split-input').value) || 'Bilingual_Split_Doc') + '.pdf', btn);
+}
+function downloadHtmlPdf(btn) {
+    generatePdfFromPreview('html-preview',
+        (extractEnglishFilename(document.getElementById('html-input').value) || 'HTML_to_Doc') + '.pdf', btn);
+}
+
 // ══════════════════════════════════════════════════════
 // 1. 普通文章转 Word
 // ══════════════════════════════════════════════════════
@@ -1434,12 +1578,12 @@ function preprocessPageBreaks(text) {
 function renderWord() {
     var input = translateMathSymbols(document.getElementById('word-input').value);
     // ★ V7.9: 预览输出统一走 sanitizePreviewHtml 轻量过滤
-    document.getElementById('word-preview').innerHTML = sanitizePreviewHtml(cleanupList(hrToVisual(marked.parse(disableMarkdownLists(preprocessPageBreaks(input))))));
+    document.getElementById('word-preview').innerHTML = sanitizePreviewHtml(cleanupList(hrToVisual(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))));
 }
 function downloadWord() {
     var input = translateMathSymbols(document.getElementById('word-input').value);
     downloadDocx(
-        cleanupList(hrToPageBreak(marked.parse(disableMarkdownLists(preprocessPageBreaks(input))))),
+        cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))),
         (extractEnglishFilename(input) || 'AI_Article') + '.docx'
     );
 }
@@ -1449,7 +1593,7 @@ function downloadWord() {
 // ══════════════════════════════════════════════════════
 function renderExcel() {
     document.getElementById('excel-preview').innerHTML =
-        sanitizePreviewHtml(marked.parse(translateMathSymbols(document.getElementById('excel-input').value)));
+        sanitizePreviewHtml(marked.parse(_fixCjkEmphasis(translateMathSymbols(document.getElementById('excel-input').value))));
 }
 async function downloadExcel() {
     var previewEl = document.getElementById('excel-preview');
@@ -1462,7 +1606,7 @@ async function downloadExcel() {
         var input = document.getElementById('excel-input').value;
         var engName = (extractEnglishFilename(input) || 'AI_Complete_Table').substring(0, 80);
         var workbook = new ExcelJS.Workbook();
-        workbook.creator = 'AI 全能转换神器 V8.0'; workbook.created = new Date();
+        workbook.creator = 'AI 全能转换神器 V8.2'; workbook.created = new Date();
         var fixedSheetNames = ['语块', '单词'], usedSheetNames = {};
         Array.from(tables).forEach(function (table, i) {
             var parsed = tableToArray(table);
@@ -1552,14 +1696,14 @@ function smartExtractEnglish(rawText) { return extractEnglishKeepMd(rawText); }
 function renderSplit() {
     var rawText = translateMathSymbols(document.getElementById('split-input').value);
     document.getElementById('split-preview').innerHTML =
-        sanitizePreviewHtml(cleanupList(hrToVisual(marked.parse(disableMarkdownLists(smartExtractEnglish(rawText))))) +
+        sanitizePreviewHtml(cleanupList(hrToVisual(marked.parse(_fixCjkEmphasis(disableMarkdownLists(smartExtractEnglish(rawText)))))) +
         '<div class="page-break-line"></div>' +
-        cleanupList(hrToVisual(marked.parse(disableMarkdownLists(rawText)))));
+        cleanupList(hrToVisual(marked.parse(_fixCjkEmphasis(disableMarkdownLists(rawText))))));
 }
 function downloadSplitWord() {
     var rawText = translateMathSymbols(document.getElementById('split-input').value);
-    var p1 = cleanupList(hrToPageBreak(marked.parse(disableMarkdownLists(smartExtractEnglish(rawText)))));
-    var p2 = cleanupList(hrToPageBreak(marked.parse(disableMarkdownLists(rawText))));
+    var p1 = cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(smartExtractEnglish(rawText))))));
+    var p2 = cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(rawText)))));
     downloadDocx(p1 + WORD_PB + p2, (extractEnglishFilename(rawText) || 'Bilingual_Split_Doc') + '.docx');
 }
 
