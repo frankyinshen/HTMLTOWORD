@@ -2,12 +2,13 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>AI 全能转换神器 V8.3</title>
+    <title>AI 全能转换神器 V8.4</title>
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
-    <!-- ★ V8.3: html2pdf.js（整图硬切片，会把文字切成两半）→ html2canvas + jsPDF 逐页渲染 -->
+    <!-- ★ V8.4: PDF 改为浏览器打印引擎导出（真文字、可选中可复制）；
+         html2canvas + jsPDF 仅保留作打印异常时的兜底（图片版） -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
@@ -261,63 +262,32 @@
         }
 
         /* ═════════════════════════════════════════════════════
-           ★ V8.3 公文版式（党政机关公文格式 GB/T 9704 风格）
-           仅作用于「普通文章转 Word」页：#word-preview 为预览，
-           .gw-page 为 PDF 分页容器；Word 侧由 GONGWEN_CSS 注入同样的样式。
-           大标题：二号(22pt)小标宋居中；正文：三号(16pt)仿宋，首行缩进 2 字、
-           两端对齐、行距固定 28.8 磅（每面约 22 行、每行约 28 字）；
-           一级标题黑体、二级楷体、三/四级仿宋加粗。
-           字体缺失自动回退：小标宋→华文中宋→宋体；仿宋_GB2312→仿宋。
+           ★ V8.4 公文/常规双版式切换
+           公文正文样式（GB/T 9704）改由 JS 里的 GW_CSS_TEXT 统一注入：
+           预览（#word-preview.gw-mode）、打印导出 PDF（.gw-page）、
+           兜底图片 PDF（.gw-page）三处共用同一份 CSS，避免多处不同步。
+           常规版式沿用 .word-style 通用样式（黑色标题、18px 正文）。
            ═══════════════════════════════════════════════════ */
-        #word-preview p, .gw-page p {
-            font-family: "仿宋_GB2312", "仿宋", "FangSong", "STFangsong", serif;
-            font-size: 16pt; line-height: 28.8pt; text-indent: 2em;
-            text-align: justify; margin: 0;
+        .mode-switch {
+            display: inline-flex; border: 2px solid #0078d4; border-radius: 18px;
+            overflow: hidden; flex-shrink: 0;
         }
-        #word-preview h1, .gw-page h1 {
-            font-family: "方正小标宋简体", "FZXiaoBiaoSong-B05S", "华文中宋", "STZhongsong", "宋体", "SimSun", serif;
-            font-size: 22pt; font-weight: normal; line-height: 1.5;
-            text-align: center; color: #000; margin: 0 0 28.8pt 0;
-            border: none !important; text-decoration: none !important;
+        .mode-btn {
+            padding: 5px 16px; font-size: 13px; font-weight: bold; border: none;
+            cursor: pointer; background: #fff; color: #0078d4; transition: all 0.2s;
         }
-        #word-preview h2, .gw-page h2 {
-            font-family: "黑体", "SimHei", "Microsoft YaHei", sans-serif;
-            font-size: 16pt; font-weight: normal; line-height: 28.8pt;
-            text-align: justify; color: #000; margin: 0; border: none !important;
+        .mode-btn + .mode-btn { border-left: 1px solid #d0e4f5; }
+        .mode-btn.active { background: #0078d4; color: #fff; }
+        .mode-hint { font-size: 12px; color: #888; line-height: 1.5; }
+        .pdf-toast {
+            position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+            background: rgba(20, 20, 20, 0.92); color: #fff; padding: 10px 20px;
+            border-radius: 8px; font-size: 13px; z-index: 9999; max-width: 86%;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); line-height: 1.7;
+            transition: opacity 0.4s; opacity: 1;
         }
-        #word-preview h3, .gw-page h3 {
-            font-family: "楷体_GB2312", "楷体", "KaiTi", "STKaiti", serif;
-            font-size: 16pt; font-weight: normal; line-height: 28.8pt;
-            text-align: justify; color: #000; margin: 0;
-        }
-        #word-preview h4, #word-preview h5, #word-preview h6,
-        .gw-page h4, .gw-page h5, .gw-page h6 {
-            font-family: "仿宋_GB2312", "仿宋", "FangSong", serif;
-            font-size: 16pt; font-weight: bold; line-height: 28.8pt;
-            text-align: justify; color: #000; margin: 0;
-        }
-        #word-preview li, .gw-page li {
-            font-family: "仿宋_GB2312", "仿宋", "FangSong", serif;
-            font-size: 16pt; line-height: 28.8pt; text-align: justify; margin: 0;
-        }
-        #word-preview ul, #word-preview ol,
-        .gw-page ul, .gw-page ol { margin: 0; padding-left: 2em; }
-        #word-preview blockquote, .gw-page blockquote {
-            margin: 8pt 2em; font-family: "楷体_GB2312", "楷体", "KaiTi", "STKaiti", serif;
-            font-size: 16pt; line-height: 28.8pt;
-        }
-        #word-preview pre, .gw-page pre {
-            font-family: Consolas, "Courier New", monospace;
-            font-size: 12pt; line-height: 1.5; margin: 8pt 0;
-        }
-        #word-preview table, .gw-page table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
-        #word-preview td, #word-preview th,
-        .gw-page td, .gw-page th {
-            font-family: "仿宋_GB2312", "仿宋", "FangSong", serif;
-            font-size: 12pt; line-height: 1.5; padding: 6px 8px;
-            border: 1px solid #000;
-        }
-        .pdf-page ul, .pdf-page ol { margin: 0; }   /* PDF 分页引擎：单项列表壳去外边距，避免项间出现双倍空隙 */
+        .pdf-toast.fadeout { opacity: 0; }
+        .pdf-page ul, .pdf-page ol { margin: 0; }   /* 兜底图片 PDF 分页引擎：单项列表壳去外边距，避免项间出现双倍空隙 */
     </style>
 </head>
 <body>
@@ -329,18 +299,25 @@
     <button class="tab-btn" onclick="switchTab('html', this)">🌐 HTML 代码转 Word</button>
     <button class="tab-btn" onclick="switchTab('voiceover', this)">🎙️ 文本切割</button>
     <button class="tab-btn" onclick="switchTab('compose', this)">🧩 指令合成</button>
-    <span class="version-badge">V8.3</span>
+    <span class="version-badge">V8.4</span>
 </div>
 
 <!-- 1. 普通 Word -->
 <div id="workspace-word" class="workspace show">
     <div class="box">
         <div class="controls">
-            <span>粘贴 Markdown:</span><div style="flex:1"></div>
+            <span>粘贴 Markdown:</span>
+            <!-- ★ V8.4: 公文/常规双版式切换开关 -->
+            <div class="mode-switch" id="word-mode-switch">
+                <button type="button" class="mode-btn active" id="mode-btn-gw" onclick="setWordMode('gw')">公文版式</button>
+                <button type="button" class="mode-btn" id="mode-btn-normal" onclick="setWordMode('normal')">常规版式</button>
+            </div>
+            <span class="mode-hint" id="word-mode-hint"></span>
+            <div style="flex:1"></div>
             <button class="action-btn clear" onclick="clearContent('word')">清空</button>
         </div>
         <textarea id="word-input" oninput="renderWord(); checkLen(this,'word-len-warn')"
-            placeholder="请粘贴 AI 生成的文章... 支持 $...$ 与 $$...$$ 数学公式（自动转为 ×÷√、上下标等）。文章中的 --- 或 *** 或 &lt;div style=&quot;page-break-after: always;&quot;&gt;&lt;/div&gt; 会生成换页符。&#10;本页按公文版式输出：大标题二号小标宋居中，正文三号仿宋，一级标题黑体、二级楷体、三/四级仿宋，A4 版心每面约 22 行×28 字"></textarea>
+            placeholder="请粘贴 AI 生成的文章..."></textarea>
         <div id="word-len-warn" class="len-warn">⚠️ 内容超过 50,000 字符，预览可能较慢，建议分段处理。</div>
     </div>
     <div class="box">
@@ -348,9 +325,9 @@
             <span>预览:</span><div style="flex:1"></div>
             <span id="docx-lib-status" class="lib-status"></span>
             <button class="action-btn" onclick="downloadWord()">📥 下载 Word (.docx)</button>
-            <button class="action-btn pdf-btn" onclick="downloadWordPdf(this)">📄 下载 PDF</button>
+            <button class="action-btn pdf-btn" onclick="downloadWordPdf(this)" title="通过浏览器打印导出，文字可选中可复制">📄 下载 PDF</button>
         </div>
-        <div id="word-preview" class="preview-area word-style"></div>
+        <div id="word-preview" class="preview-area word-style gw-mode"></div>
     </div>
 </div>
 
@@ -388,7 +365,7 @@
         <div class="controls">
             <span>预览:</span><div style="flex:1"></div>
             <button class="action-btn purple" onclick="downloadSplitWord()">📥 下载双语分离文档 (.docx)</button>
-            <button class="action-btn pdf-btn" onclick="downloadSplitPdf(this)">📄 下载 PDF</button>
+            <button class="action-btn pdf-btn" onclick="downloadSplitPdf(this)" title="通过浏览器打印导出，文字可选中可复制">📄 下载 PDF</button>
         </div>
         <div id="split-preview" class="preview-area word-style"></div>
     </div>
@@ -407,7 +384,7 @@
         <div class="controls">
             <span>Word 预览:</span><div style="flex:1"></div>
             <button class="action-btn orange" onclick="downloadHtmlWord()">📥 下载 Word (.docx)</button>
-            <button class="action-btn pdf-btn" onclick="downloadHtmlPdf(this)">📄 下载 PDF</button>
+            <button class="action-btn pdf-btn" onclick="downloadHtmlPdf(this)" title="通过浏览器打印导出，文字可选中可复制">📄 下载 PDF</button>
         </div>
         <div id="html-preview" class="preview-area word-style"></div>
     </div>
@@ -531,6 +508,30 @@
 'use strict';
 
 // ══════════════════════════════════════════════════════
+// ★ V8.4 更新说明（相对 V8.3 的五项改动 —— 其余逻辑均未改动）
+// 1.【公文/常规切换】普通文章页新增「公文版式 / 常规版式」切换开关：
+//    公文 = GB/T 9704 版式；常规 = 黑色标题、18px 正文的通用版式
+//    （即 V8.2 时代的默认样式）。选择记忆在浏览器里，下次打开自动恢复。
+// 2.【二级标题楷体修复】公文 Word 此前经 html-docx-js 的 MHT/HTML 导入层
+//    生成，Word 对 <style> 里的标题字体规则支持不可靠，h2/h3 的字体
+//    回落成正文仿宋。现公文 Word 改为手工直构 OOXML（document.xml），
+//    每个段落/文字显式写死字体：一级标题黑体、二级标题楷体、三/四级
+//    仿宋加粗、大标题二号方正小标宋居中 —— Word 字体框显示的即所写。
+// 3.【行距修复】同因 HTML 导入层，line-height:28.8pt 曾被 Word 弄成
+//    「最小值 1.2 磅」一类的错误行距。直构 OOXML 后每段显式写入
+//    <w:spacing w:line="576" w:lineRule="exact"/>（固定值 28.8 磅），
+//    段落对话框所见即所得；版心 156×225mm，每面约 22 行、每行约 28 字。
+//    公文页码按 GB/T 9704：四号宋体「— N —」，单页居右、双页居左。
+// 4.【双引号修复】英文直引号 " 现按行配对自动转为中文弯引号 “ ”
+//    （Word 自身的「自动更正-直引号替换为弯引号」即此行为；代码块与
+//    行内代码不转换）。公文 Word 直构 OOXML 不再经 MHT 编码层，
+//    已是弯引号的文字原样保留、绝无改写。
+// 5.【PDF 真文字化】旧版 PDF 把每页渲染成 JPEG 图片贴进 PDF（俗称
+//    「扫描版」，文字无法选中复制）。现改为浏览器打印引擎导出：
+//    点击「下载 PDF」→ 自动打开打印窗口 → 目标选「另存为 PDF」，
+//    得到的是可选、可复制、可检索的真文字 PDF；分页由排版引擎完成，
+//    行与行之间换页，天然不会把字切成两半。打印失败时自动回退旧图片
+//    方案。三个页面（普通文章 / 双语分离 / HTML 代码）同步更换。
 // ══════════════════════════════════════════════════════
 // ★ V8.3 更新说明（相对 V8.2 的两项改动 —— 其余逻辑均未改动）
 // 1.【PDF 修复】旧版 html2pdf.js 把整个预览渲染成一张大画布再按 A4 高度硬切片，
@@ -1275,8 +1276,9 @@ async function extractMhtFromBlob(blob) {
 
 // A4 尺寸（twips）
 var A4_W = '11906', A4_H = '16838';
-// ★ V8.3: 页边距参数化 —— 普通文章页用公文版心（上3.7 右2.6 下3.5 左2.8 cm，版心156×225mm），
-//   其余页面沿用 1 英寸（1440 twips）。换算：1cm ≈ 566.93 twips。
+// ★ V8.3→V8.4: 页边距参数化 —— 常规页面沿用 1 英寸（1440 twips）；
+//   公文版式（GW_SECTPR 直构）用公文版心 上3.7 右2.6 下3.5 左2.8 cm，
+//   与 DOCX_MARGINS_GW 数值一致（版心 156×225mm）。换算：1cm ≈ 566.93 twips。
 var DOCX_MARGINS_STD = { top: 1440, right: 1440, bottom: 1440, left: 1440 };
 var DOCX_MARGINS_GW  = { top: 2098, right: 1474, bottom: 1984, left: 1587 };
 function docxMarginsAttr(m) {
@@ -1588,17 +1590,11 @@ function triggerDownload(blob, filename) {
 }
 
 // ══════════════════════════════════════════════════════
-// ★ V8.3: PDF 下载 —— 自研分页引擎（三个转 Word 页面通用）
+// ★ V8.4: 图片 PDF 引擎（原 V8.3 自研分页引擎）—— 现仅作打印导出异常时的兜底
 // ─────────────────────────────────────────────────────
-// 旧版用 html2pdf.js 把整个预览渲染成一张大画布再按 A4 高度硬切片，
-// 切点常落在文字行中间，页与页之间把一行字切成上下两半。
-// 新引擎改为「先排版、后渲染」：
-//   1) 克隆预览内容到离屏容器；
-//   2) 按 A4 版心逐块装填（段落/标题/列表项/图片整块优先）；
-//   3) 放不下的块用 Range API 精确到「行」拆分 —— 拆点永远在行与行之间；
-//      表格按行拆分（跨页自动重复表头）；列表按项拆分（有序列表先转显式编号）；
-//   4) 预览里的「分页虚线」转为强制分页；
-//   5) 每页单独 html2canvas 渲染、逐页写入 jsPDF。
+// 主导出已改走浏览器打印引擎（_printPdfFromPreview，真文字可选中）；
+// 本引擎按 A4 版心把内容逐块装填、Range API 按行拆分后逐页渲染成图片，
+// 仅在打印窗口调起失败等异常情况下自动回退使用。
 // ══════════════════════════════════════════════════════
 function _setPdfBtnBusy(btn, busy) {
     if (!btn) return;
@@ -1819,6 +1815,33 @@ function _pdfPaginate(cloneRoot, pagesHolder, cwPx, chPx, pageClass) {
     return pages;
 }
 
+// ★ V8.4: 构建分页页组（图片引擎与公文打印导出共用）。
+//   chMm 可指定内容装填高度（默认整个版心）；公文打印传 218mm，
+//   给版心底部的页码条留出空间，避免页码与最后一行文字重叠。
+function _pdfBuildPages(srcEl, page, pageClass, chMm) {
+    var MM = 96 / 25.4;                                          // 1mm 的 CSS 像素数
+    var mL = page.left, mR = page.right, mT = page.top, mB = page.bottom;
+    var cwMm = 210 - mL - mR, chMmCalc = chMm || (297 - mT - mB);
+    var cwPx = cwMm * MM, chPx = chMmCalc * MM;
+
+    var holder = document.createElement('div');
+    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + cwPx + 'px;background:#fff;';
+    var clone = srcEl.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.style.cssText = 'width:auto;height:auto;max-height:none;overflow:visible;padding:0;border:none;margin:0;background:#fff;';
+    holder.appendChild(clone);
+    // 分页容器独立于内容克隆（绝对定位），装填过程中互不影响坐标
+    var pagesHolder = document.createElement('div');
+    pagesHolder.style.cssText = 'position:absolute;top:0;left:0;width:' + cwPx + 'px;';
+    holder.appendChild(pagesHolder);
+    document.body.appendChild(holder);
+
+    _pdfPrepareLists(clone);                                      // 列表先转成可跨页续排的形式
+    var pages = _pdfPaginate(clone, pagesHolder, cwPx, chPx, pageClass);
+    if (clone.parentNode) holder.removeChild(clone);             // 内容已全部移入分页容器
+    return { holder: holder, pages: pages, cwMm: cwMm, chMm: chMmCalc, mL: mL, mR: mR, mT: mT, mB: mB };
+}
+
 async function _generatePdfFromPreview(previewId, filename, btn, page, pageClass) {
     if (typeof html2canvas === 'undefined' || typeof jspdf === 'undefined') {
         alert('PDF 组件（html2canvas / jsPDF）未加载，请检查网络后刷新页面。'); return;
@@ -1830,26 +1853,9 @@ async function _generatePdfFromPreview(previewId, filename, btn, page, pageClass
 
     var holder = null;
     try {
-        var MM = 96 / 25.4;                                          // 1mm 的 CSS 像素数
-        var mL = page.left, mR = page.right, mT = page.top, mB = page.bottom;
-        var cwMm = 210 - mL - mR, chMm = 297 - mT - mB;              // 版心尺寸
-        var cwPx = cwMm * MM, chPx = chMm * MM;
-
-        holder = document.createElement('div');
-        holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + cwPx + 'px;background:#fff;';
-        var clone = src.cloneNode(true);
-        clone.removeAttribute('id');
-        clone.style.cssText = 'width:auto;height:auto;max-height:none;overflow:visible;padding:0;border:none;margin:0;background:#fff;';
-        holder.appendChild(clone);
-        // 分页容器独立于内容克隆（绝对定位），装填过程中互不影响坐标
-        var pagesHolder = document.createElement('div');
-        pagesHolder.style.cssText = 'position:absolute;top:0;left:0;width:' + cwPx + 'px;';
-        holder.appendChild(pagesHolder);
-        document.body.appendChild(holder);
-
-        _pdfPrepareLists(clone);                                      // 列表先转成可跨页续排的形式
-        var pages = _pdfPaginate(clone, pagesHolder, cwPx, chPx, pageClass);
-        if (clone.parentNode) holder.removeChild(clone);             // 内容已全部移入分页容器
+        var built = _pdfBuildPages(src, page, pageClass);
+        holder = built.holder;
+        var pages = built.pages;
 
         var jsPDFCtor = window.jspdf.jsPDF;
         var pdf = new jsPDFCtor({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
@@ -1858,7 +1864,7 @@ async function _generatePdfFromPreview(previewId, filename, btn, page, pageClass
                 scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false
             });
             if (i > 0) pdf.addPage('a4', 'portrait');
-            pdf.addImage(canvas.toDataURL('image/jpeg', 0.96), 'JPEG', mL, mT, cwMm, chMm);
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.96), 'JPEG', built.mL, built.mT, built.cwMm, built.chMm);
         }
         triggerDownload(pdf.output('blob'), filename);
     } catch (err) {
@@ -1871,39 +1877,663 @@ async function _generatePdfFromPreview(previewId, filename, btn, page, pageClass
 }
 
 function downloadWordPdf(btn) {
-    // 公文版心：上37 下35 左28 右26 mm（版心 156×225mm，每面约 22 行×28 字）
-    _generatePdfFromPreview('word-preview',
+    // 公文版心：上37 下35 左28 右26 mm（版心 156×225mm，每面约 22 行×28 字）；常规版式用标准边距
+    _printPdfFromPreview('word-preview',
         (extractEnglishFilename(document.getElementById('word-input').value) || 'AI_Article') + '.pdf',
-        btn, PDF_PAGE_GW, 'word-style gw-page');
+        btn, WORD_MODE === 'gw' ? PDF_PAGE_GW : PDF_PAGE_STD, WORD_MODE === 'gw');
 }
 function downloadSplitPdf(btn) {
-    _generatePdfFromPreview('split-preview',
+    _printPdfFromPreview('split-preview',
         (extractEnglishFilename(document.getElementById('split-input').value) || 'Bilingual_Split_Doc') + '.pdf',
-        btn, PDF_PAGE_STD, 'word-style');
+        btn, PDF_PAGE_STD, false);
 }
 function downloadHtmlPdf(btn) {
-    _generatePdfFromPreview('html-preview',
+    _printPdfFromPreview('html-preview',
         (extractEnglishFilename(document.getElementById('html-input').value) || 'HTML_to_Doc') + '.pdf',
-        btn, PDF_PAGE_STD, 'word-style');
+        btn, PDF_PAGE_STD, false);
 }
 
 // ══════════════════════════════════════════════════════
-// 1. 普通文章转 Word
+// ★ V8.4: PDF 导出改走浏览器打印引擎 —— 真·文字 PDF
+// ─────────────────────────────────────────────────────
+// 旧方案把每页渲染成 JPEG 图片贴进 PDF（俗称「扫描版」），文字无法选中、
+// 无法复制、无法检索。现改为：预览内容 → 打印专用 iframe（@page 版式 +
+// 真文字 HTML）→ 调起系统打印窗口 → 目标选「另存为 PDF」。
+// 浏览器排版引擎按「行」分页，天然不会把文字切成两半；
+// 导出的 PDF 每个字都是真文字，可选中、可复制、可检索。
+// 打印异常时自动回退旧图片方案（_generatePdfFromPreview）。
 // ══════════════════════════════════════════════════════
-// ★ V8.3: 公文版式 CSS —— 仅普通文章页注入 Word：
-//   大标题二号(22pt)小标宋居中；正文三号(16pt)仿宋（首行缩进 2 字、两端对齐、
-//   行距固定 28.8 磅 ≈ 每面 22 行）；一级黑体 / 二级楷体 / 三四级仿宋加粗。
-//   字体未安装时 Word 自动回退（小标宋→华文中宋→宋体；仿宋_GB2312→仿宋）。
-var GONGWEN_CSS =
-    'body{font-family:"仿宋_GB2312","仿宋","FangSong",serif;}' +
-    'p{font-family:"仿宋_GB2312","仿宋","FangSong",serif;font-size:16pt;line-height:28.8pt;text-indent:2em;mso-char-indent-count:2;text-align:justify;margin:0;}' +
-    'h1{font-family:"方正小标宋简体","FZXiaoBiaoSong-B05S","华文中宋","STZhongsong","宋体","SimSun",serif;font-size:22pt;line-height:1.5;font-weight:normal;text-align:center;color:#000;margin:0 0 28.8pt 0;}' +
-    'h2{font-family:"黑体","SimHei",sans-serif;font-size:16pt;line-height:28.8pt;font-weight:normal;text-align:justify;color:#000;margin:0;}' +
-    'h3{font-family:"楷体_GB2312","楷体","KaiTi",serif;font-size:16pt;line-height:28.8pt;font-weight:normal;text-align:justify;color:#000;margin:0;}' +
-    'h4,h5,h6{font-family:"仿宋_GB2312","仿宋","FangSong",serif;font-size:16pt;line-height:28.8pt;font-weight:bold;text-align:justify;color:#000;margin:0;}' +
-    'li{font-family:"仿宋_GB2312","仿宋","FangSong",serif;font-size:16pt;line-height:28.8pt;text-align:justify;margin:0;}' +
-    'ul,ol{margin:0;padding-left:2em;}' +
-    'td,th{font-family:"仿宋_GB2312","仿宋","FangSong",serif;font-size:12pt;line-height:1.5;padding:6px 8px;}';
+var _pdfToastTimer = null;
+function _pdfToast(msg, ms) {
+    try {
+        var old = document.querySelector('.pdf-toast');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        var el = document.createElement('div');
+        el.className = 'pdf-toast';
+        el.textContent = msg;
+        document.body.appendChild(el);
+        if (_pdfToastTimer) clearTimeout(_pdfToastTimer);
+        _pdfToastTimer = setTimeout(function () {
+            el.classList.add('fadeout');
+            setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 500);
+        }, ms || 8000);
+    } catch (e) {}
+}
+
+// 常规版式（含双语分离 / HTML 代码页）的打印 CSS
+var NORMAL_PRINT_CSS =
+    '.pdf-root { font-family:Calibri,"宋体",sans-serif; color:#000; }' +
+    '.pdf-root p { font-size:14pt; line-height:1.6; margin:0 0 10pt; text-align:left; }' +
+    '.pdf-root h1 { font-size:22pt; color:#000; margin:0 0 12pt; }' +
+    '.pdf-root h2 { font-size:18pt; color:#000; margin:0 0 10pt; }' +
+    '.pdf-root h3 { font-size:16pt; color:#000; margin:0 0 8pt; }' +
+    '.pdf-root h4, .pdf-root h5, .pdf-root h6 { font-size:14pt; color:#000; margin:0 0 8pt; }' +
+    '.pdf-root ul, .pdf-root ol { margin:0 0 10pt; padding-left:2em; }' +
+    '.pdf-root li { font-size:14pt; line-height:1.6; margin:0 0 4pt; }' +
+    '.pdf-root table { width:100%; border-collapse:collapse; margin:12pt 0; }' +
+    '.pdf-root td, .pdf-root th { border:1px solid #000; padding:6px 8px; font-size:12pt; }' +
+    '.pdf-root th { background:#f2f2f2; font-weight:bold; text-align:center; }' +
+    '.pdf-root img { max-width:100%; height:auto; }' +
+    '.pdf-root pre { font-family:Consolas,"Courier New",monospace; font-size:10.5pt; line-height:1.5; background:#f6f6f6; padding:8px; white-space:pre-wrap; margin:8pt 0; }';
+
+function _buildPrintHtml(contentHtml, page, extraCss, title, wrapperClass) {
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _gwXmlEsc(title || 'Document') + '</title>' +
+        '<style>' +
+        '@page{size:A4;margin:' + page.top + 'mm ' + page.right + 'mm ' + page.bottom + 'mm ' + page.left + 'mm;}' +
+        'html,body{margin:0;padding:0;background:#fff;}' +
+        (extraCss || NORMAL_PRINT_CSS) +
+        // 打印鲁棒性：标题不与正文孤离、表格行不跨页切断、行首行尾不留孤字
+        'h1,h2,h3,h4,h5,h6{page-break-after:avoid;break-after:avoid;}' +
+        'tr{page-break-inside:avoid;break-inside:avoid;}' +
+        'p,li{orphans:2;widows:2;}' +
+        'blockquote{margin:10pt 2em;}' +
+        '.pb-div{page-break-after:always;break-after:page;height:0;}' +
+        'img{max-width:100%;height:auto;}' +
+        '</style></head><body><div class="' + (wrapperClass || 'pdf-root') + '">' + contentHtml + '</div></body></html>';
+}
+
+// 等待打印文档中的图片全部就绪（最多 maxMs 毫秒），避免 PDF 缺图
+function _pdfWaitImages(win, maxMs) {
+    return new Promise(function (resolve) {
+        var imgs = Array.prototype.slice.call(win.document.images).filter(function (i) { return !i.complete; });
+        if (!imgs.length) { resolve(); return; }
+        var left = imgs.length;
+        var done = false;
+        function fin() { if (!done && --left <= 0) { done = true; resolve(); } }
+        var timer = setTimeout(function () { if (!done) { done = true; resolve(); } }, maxMs || 5000);
+        imgs.forEach(function (i) {
+            i.addEventListener('load', function () { fin(); clearTimeout(timer); });
+            i.addEventListener('error', function () { fin(); clearTimeout(timer); });
+        });
+    });
+}
+
+// 公文打印版式：版心 156×225mm，每页一张 .pgwrap（版心满高），
+// 正文装填 218mm，版心底边放 GB/T 9704 页码「— N —」（单页居右空一字、双页居左空一字）
+var GW_PRINT_EXTRA_CSS =
+    '.pgwrap{position:relative;height:225mm;page-break-after:always;break-after:page;overflow:visible;}' +
+    '.pgwrap:last-child{page-break-after:auto;break-after:auto;}' +
+    '.pgnum{position:absolute;bottom:0;font-size:14pt;font-family:"宋体","SimSun",serif;color:#000;}' +
+    '.pgnum.odd{right:5mm;}' +
+    '.pgnum.even{left:5mm;}' +
+    '.pdf-page ul,.pdf-page ol{margin:0;}' +
+    'img{max-width:100%;height:auto;}';
+
+// 公文打印文档：复用分页引擎逐页装填（拆点永远在行与行之间），每页附页码
+function _gwPrintDocHtml(src, page, title) {
+    var built = _pdfBuildPages(src, page, 'word-style gw-page', 218);   // 正文区 218mm，余下留给页码
+    try {
+        if (!built.pages.length) return null;
+        var sheets = '';
+        for (var i = 0; i < built.pages.length; i++) {
+            var cls = ((i + 1) % 2 === 1) ? 'odd' : 'even';
+            sheets += '<div class="pgwrap">' + built.pages[i].outerHTML +
+                '<div class="pgnum ' + cls + '">— ' + (i + 1) + ' —</div></div>';
+        }
+        return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _gwXmlEsc(title || 'Document') + '</title>' +
+            '<style>' +
+            '@page{size:A4;margin:' + page.top + 'mm ' + page.right + 'mm ' + page.bottom + 'mm ' + page.left + 'mm;}' +
+            'html,body{margin:0;padding:0;background:#fff;}' +
+            GW_CSS_TEXT + GW_PRINT_EXTRA_CSS +
+            '</style></head><body>' + sheets + '</body></html>';
+    } finally {
+        if (built.holder && built.holder.parentNode) built.holder.parentNode.removeChild(built.holder);
+    }
+}
+
+function _printPdfFromPreview(previewId, filename, btn, page, gwMode) {
+    var src = document.getElementById(previewId);
+    if (!src) return;
+    if (!src.innerHTML.replace(/<[^>]*>/g, '').trim()) { alert('预览为空，请先在左侧输入内容。'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ 准备打印...'; }
+
+    var baseName = (filename || 'Document').replace(/\.pdf$/i, '');
+
+    // ★ 公文模式：分页引擎装页 + 每页 GB 页码；失败则退回浏览器直接分页
+    var printDoc = null;
+    if (gwMode) {
+        try { printDoc = _gwPrintDocHtml(src, page, baseName); }
+        catch (err) { console.warn('公文分页打印构建失败，改用浏览器直接分页:', err); }
+    }
+    if (!printDoc) {
+        // 常规模式：预览分页虚线 / 内联分页 div → 打印真实分页，交给浏览器排版引擎
+        var content = src.innerHTML
+            .replace(/<div class="page-break-line"[^>]*>\s*<\/div>/g, '<div class="pb-div"></div>')
+            .replace(/<div\s+style=["']?page-break-after\s*:\s*always;?["']?\s*>\s*<\/div>/gi, '<div class="pb-div"></div>');
+        printDoc = _buildPrintHtml(content, page, '', baseName, 'pdf-root');
+    }
+
+    var iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:210mm;height:297mm;opacity:0.01;border:0;visibility:hidden;';
+    document.body.appendChild(iframe);
+
+    var printed = false, fallbacked = false;
+    function cleanup() {
+        setTimeout(function () { if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe); }, 400);
+    }
+    function doPrint() {
+        if (printed || fallbacked) return;
+        printed = true;
+        try {
+            var win = iframe.contentWindow;
+            win.focus();
+            win.print();   // 打印窗口打开：用户选择「另存为 PDF / Save as PDF」
+            _pdfToast(gwMode
+                ? '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」。公文版式含 GB/T 9704 页码（单页居右、双页居左），导出后文字可选中、可复制。'
+                : '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」，保存后即为文字可选中、可复制的 PDF。');
+            if (btn) { btn.disabled = false; btn.textContent = '📄 下载 PDF'; }
+            cleanup();
+        } catch (err) {
+            fallbacked = true;
+            console.warn('打印导出失败，回退图片版 PDF:', err);
+            if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+            _generatePdfFromPreview(previewId, filename, btn, page, gwMode ? 'word-style gw-page' : 'word-style');
+        }
+    }
+
+    try {
+        var doc = iframe.contentWindow.document;
+        doc.open();
+        doc.write(printDoc);
+        doc.close();
+        // 等待加载 + 图片就绪后调起打印；再留一个定时器双保险
+        iframe.onload = function () {
+            _pdfWaitImages(iframe.contentWindow, 5000).then(function () { setTimeout(doPrint, 80); });
+        };
+        setTimeout(function () {
+            if (printed || fallbacked) return;
+            if (!iframe.contentWindow || !iframe.contentWindow.document || iframe.contentWindow.document.readyState !== 'complete') return;
+            _pdfWaitImages(iframe.contentWindow, 3000).then(function () { setTimeout(doPrint, 80); });
+        }, 1500);
+        // 极端情况：onload 与 readyState 全部失效 → 兜底图片 PDF
+        setTimeout(function () {
+            if (!printed && !fallbacked) {
+                fallbacked = true;
+                if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+                console.warn('打印文档加载超时，回退图片版 PDF');
+                _generatePdfFromPreview(previewId, filename, btn, page, gwMode ? 'word-style gw-page' : 'word-style');
+            }
+        }, 12000);
+    } catch (err) {
+        fallbacked = true;
+        if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        console.warn('打印导出初始化失败，回退图片版 PDF:', err);
+        _generatePdfFromPreview(previewId, filename, btn, page, gwMode ? 'word-style gw-page' : 'word-style');
+    }
+}
+
+// ══════════════════════════════════════════════════════
+// 1. 普通文章转 Word —— ★ V8.4: 公文/常规双版式
+// ══════════════════════════════════════════════════════
+
+// ─────────────────────────────────────────────────────
+// ★ V8.4-1: 公文版式 CSS（预览 / 打印导出 PDF / 兜底图片 PDF 三处共用）
+//   .gw-mode = 普通文章页预览容器上的类；.gw-page = 打印与兜底 PDF 容器类。
+// ─────────────────────────────────────────────────────
+var GW_CSS_TEXT =
+    '.gw-mode p, .gw-page p { font-family:"仿宋_GB2312","仿宋","FangSong","STFangsong",serif; font-size:16pt; line-height:28.8pt; text-indent:2em; text-align:justify; margin:0; }' +
+    '.gw-mode h1, .gw-page h1 { font-family:"方正小标宋简体","FZXiaoBiaoSong-B05S","华文中宋","STZhongsong","宋体","SimSun",serif; font-size:22pt; font-weight:normal; line-height:1.5; text-align:center; color:#000; margin:0 0 28.8pt 0; border:none !important; text-decoration:none !important; }' +
+    '.gw-mode h2, .gw-page h2 { font-family:"黑体","SimHei","Microsoft YaHei",sans-serif; font-size:16pt; font-weight:normal; line-height:28.8pt; text-align:justify; color:#000; margin:0; border:none !important; }' +
+    '.gw-mode h3, .gw-page h3 { font-family:"楷体_GB2312","楷体","KaiTi","STKaiti",serif; font-size:16pt; font-weight:normal; line-height:28.8pt; text-align:justify; color:#000; margin:0; }' +
+    '.gw-mode h4, .gw-mode h5, .gw-mode h6, .gw-page h4, .gw-page h5, .gw-page h6 { font-family:"仿宋_GB2312","仿宋","FangSong",serif; font-size:16pt; font-weight:bold; line-height:28.8pt; text-align:justify; color:#000; margin:0; }' +
+    '.gw-mode li, .gw-page li { font-family:"仿宋_GB2312","仿宋","FangSong","STFangsong",serif; font-size:16pt; line-height:28.8pt; text-align:justify; margin:0; }' +
+    '.gw-mode ul, .gw-mode ol, .gw-page ul, .gw-page ol { margin:0; padding-left:2em; }' +
+    '.gw-mode blockquote, .gw-page blockquote { margin:8pt 2em; font-family:"楷体_GB2312","楷体","KaiTi","STKaiti",serif; font-size:16pt; line-height:28.8pt; }' +
+    '.gw-mode pre, .gw-page pre { font-family:Consolas,"Courier New",monospace; font-size:12pt; line-height:1.5; margin:8pt 0; }' +
+    '.gw-mode table, .gw-page table { width:100%; border-collapse:collapse; margin:8pt 0; }' +
+    '.gw-mode td, .gw-mode th, .gw-page td, .gw-page th { font-family:"仿宋_GB2312","仿宋","FangSong",serif; font-size:12pt; line-height:1.5; padding:6px 8px; border:1px solid #000; }';
+(function _injectGwCss() {
+    try {
+        var st = document.createElement('style');
+        st.textContent = GW_CSS_TEXT;
+        document.head.appendChild(st);
+    } catch (e) {}
+})();
+
+// ─────────────────────────────────────────────────────
+// ★ V8.4-2: 版式切换开关（公文 / 常规），选择记忆在浏览器
+// ─────────────────────────────────────────────────────
+var WORD_MODE_STORAGE_KEY = 'ai_converter_word_mode';
+var WORD_MODE = 'gw';   // 'gw' = 公文版式 | 'normal' = 常规版式
+var WORD_PH_GW = '请粘贴 AI 生成的文章... 支持 $...$ 与 $$...$$ 数学公式（自动转为 ×÷√、上下标等）。单独成行的 --- 或 *** 或 <div style="page-break-after: always;"></div> 会生成换页符。\n公文版式（GB/T 9704）：大标题二号小标宋居中，正文三号仿宋（首行缩进 2 字），一级标题黑体、二级楷体、三/四级仿宋加粗，行距固定值 28.8 磅，A4 版心每面约 22 行×28 字；英文直引号 " 自动配对为中文引号 “”';
+var WORD_PH_NORMAL = '请粘贴 AI 生成的文章... 支持 $...$ 与 $$...$$ 数学公式（自动转为 ×÷√、上下标等）。单独成行的 --- 或 *** 或 <div style="page-break-after: always;"></div> 会生成换页符。\n常规版式：黑色标题、正文 18px、默认行距；英文直引号 " 同样自动配对为中文引号 “”';
+function setWordMode(m) {
+    WORD_MODE = (m === 'normal') ? 'normal' : 'gw';
+    var pv = document.getElementById('word-preview');
+    var bGw = document.getElementById('mode-btn-gw'), bNm = document.getElementById('mode-btn-normal');
+    var hint = document.getElementById('word-mode-hint'), ta = document.getElementById('word-input');
+    if (pv) pv.classList.toggle('gw-mode', WORD_MODE === 'gw');
+    if (bGw) bGw.classList.toggle('active', WORD_MODE === 'gw');
+    if (bNm) bNm.classList.toggle('active', WORD_MODE !== 'gw');
+    if (hint) hint.textContent = WORD_MODE === 'gw'
+        ? '公文：二号小标宋标题·三号仿宋正文·一级黑体/二级楷体·固定行距 28.8 磅·每面约 22 行×28 字'
+        : '常规：黑色标题·正文 18px·默认行距';
+    if (ta) ta.placeholder = WORD_MODE === 'gw' ? WORD_PH_GW : WORD_PH_NORMAL;
+    try { localStorage.setItem(WORD_MODE_STORAGE_KEY, WORD_MODE); } catch (e) {}
+}
+
+// ─────────────────────────────────────────────────────
+// ★ V8.4-3: 英文直引号 → 中文弯引号（按行配对；代码围栏与行内代码不动）
+//   AI 输出常带英文直引号 "xx"，公文/正式文档应为 “xx”；
+//   这与 Word 输入时「自动更正 → 直引号替换为弯引号」的行为一致。
+// ─────────────────────────────────────────────────────
+function _smartQuotesLine(line) {
+    if (line.indexOf('"') === -1) return line;
+    var out = '', open = true, inCode = false;
+    for (var i = 0; i < line.length; i++) {
+        var ch = line.charAt(i);
+        if (ch === '`') { inCode = !inCode; out += ch; continue; }
+        if (ch === '"' && !inCode) { out += open ? '“' : '”'; open = !open; continue; }
+        out += ch;
+    }
+    return out;
+}
+function _smartQuotes(text) {
+    if (!text || text.indexOf('"') === -1) return text;
+    var lines = String(text).split('\n'), inFence = false, fenceMark = '';
+    for (var i = 0; i < lines.length; i++) {
+        var line = lines[i], t = line.trim();
+        if (!inFence && (t.slice(0, 3) === '```' || t.slice(0, 3) === '~~~')) {
+            inFence = true; fenceMark = t.slice(0, 3); continue;
+        }
+        if (inFence) { if (t.slice(0, 3) === fenceMark) inFence = false; continue; }
+        lines[i] = _smartQuotesLine(line);
+    }
+    return lines.join('\n');
+}
+
+// ══════════════════════════════════════════════════════
+// ★ V8.4-4: 公文 Word —— 直接构建 OOXML（不经 Word 的 HTML 导入层）
+// ─────────────────────────────────────────────────────
+// 旧链路（HTML→MHT altChunk→Word 按 HTML 渲染）对精确公文格式支持不足：
+//   · <style> 中的标题字体规则不可靠 → 二级标题回落成正文仿宋；
+//   · line-height:28.8pt 被导入成「最小值 1.2 磅」一类的错误行距；
+//   · 文字经 MHT quoted-printable 编码层，存在被改写的隐患。
+// 公文模式改为手工构建 document.xml，每段文字显式写死格式：
+//   · 大标题(h1)：二号(22pt)方正小标宋简体 居中，段后空一行；
+//   · 一级(h2)：三号黑体；二级(h3)：三号楷体；三/四级(h4-h6)：三号仿宋加粗；
+//   · 正文：三号仿宋，首行缩进 2 字，两端对齐，行距固定值 28.8 磅；
+//   · 版心：A4 上3.7/下3.5/左2.8/右2.6 cm → 每面约 22 行、每行约 28 字；
+//   · 页码：四号宋体「— N —」，单页居右、双页居左（GB/T 9704）。
+// ══════════════════════════════════════════════════════
+var GW_LINE = 576;      // 28.8 磅（1/20 磅 twips）
+var GW_CONTENT_W = 8844; // 版心宽 156mm（1mm ≈ 56.69 twips）
+
+function _gwXmlEsc(s) {
+    return String(s)
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function _gwBase(eastAsia, ascii, szHalf, bold) {
+    return { eastAsia: eastAsia, ascii: ascii, sz: szHalf, b: !!bold };
+}
+// 单个文字 run（rPr 子元素顺序遵循 OOXML schema：rFonts,b,i,strike,color,sz,szCs,u,vertAlign）
+function _gwRunXml(text, o) {
+    if (text === undefined || text === null || text === '') return '';
+    var rpr = '<w:rFonts w:ascii="' + o.ascii + '" w:hAnsi="' + o.ascii + '" w:eastAsia="' + o.eastAsia + '" w:cs="' + o.ascii + '" w:hint="eastAsia"/>';
+    if (o.b) rpr += '<w:b/><w:bCs/>';
+    if (o.i) rpr += '<w:i/><w:iCs/>';
+    if (o.strike) rpr += '<w:strike/>';
+    rpr += '<w:color w:val="000000"/><w:sz w:val="' + o.sz + '"/><w:szCs w:val="' + o.sz + '"/>';
+    if (o.u) rpr += '<w:u w:val="single"/>';
+    if (o.sup) rpr += '<w:vertAlign w:val="superscript"/>';
+    else if (o.sub) rpr += '<w:vertAlign w:val="subscript"/>';
+    return '<w:r><w:rPr>' + rpr + '</w:rPr><w:t xml:space="preserve">' + _gwXmlEsc(text) + '</w:t></w:r>';
+}
+// 收集元素内的行内内容（加粗/斜体/上下标/下划线/删除线/行内代码/换行），<img> 登记到 imgs
+function _gwRunsOf(el, base, imgs) {
+    var xml = '';
+    (function walk(node, o) {
+        for (var i = 0; i < node.childNodes.length; i++) {
+            var c = node.childNodes[i];
+            if (c.nodeType === 3) { xml += _gwRunXml(c.nodeValue, o); continue; }
+            if (c.nodeType !== 1) continue;
+            var tag = c.tagName.toUpperCase();
+            if (tag === 'BR') { xml += '<w:r><w:br/></w:r>'; continue; }
+            if (tag === 'IMG') { if (imgs) imgs.push(c.getAttribute('src') || ''); continue; }
+            var n = { eastAsia: o.eastAsia, ascii: o.ascii, sz: o.sz, b: o.b, i: o.i, u: o.u, strike: o.strike, sup: o.sup, sub: o.sub };
+            if (tag === 'STRONG' || tag === 'B') n.b = true;
+            else if (tag === 'EM' || tag === 'I') n.i = true;
+            else if (tag === 'SUP') n.sup = true;
+            else if (tag === 'SUB') n.sub = true;
+            else if (tag === 'U') n.u = true;
+            else if (tag === 'S' || tag === 'DEL' || tag === 'STRIKE') n.strike = true;
+            else if (tag === 'CODE' || tag === 'KBD' || tag === 'SAMP') { n.ascii = 'Courier New'; }
+            walk(c, n);
+        }
+    })(el, base);
+    return xml;
+}
+// 段落（pPr 子元素顺序遵循 OOXML schema：shd,snapToGrid,spacing,ind,jc,outlineLvl）
+function _gwParaXml(runs, opt) {
+    opt = opt || {};
+    var ppr = '';
+    if (opt.shd) ppr += '<w:shd w:val="clear" w:color="auto" w:fill="' + opt.shd + '"/>';
+    if (opt.snapOff) ppr += '<w:snapToGrid w:val="0"/>';
+    ppr += '<w:spacing w:before="' + (opt.before || 0) + '" w:after="' + (opt.after || 0) + '"' +
+        ' w:line="' + (opt.line === undefined ? GW_LINE : opt.line) + '" w:lineRule="' + (opt.lineRule || 'exact') + '"/>';
+    if (opt.ind) ppr += '<w:ind ' + opt.ind + '/>';
+    ppr += '<w:jc w:val="' + (opt.jc || 'both') + '"/>';
+    if (opt.outline !== undefined) ppr += '<w:outlineLvl w:val="' + opt.outline + '"/>';
+    return '<w:p><w:pPr>' + ppr + '</w:pPr>' + (runs || '') + '</w:p>';
+}
+var GW_IND2 = 'w:firstLine="640" w:firstLineChars="200"';   // 首行缩进 2 字（3号字 2×16pt=640twips）
+function _gwHeadingXml(el, lvl, imgs) {
+    var map = {
+        1: { f: '方正小标宋简体', sz: 44, outline: 0, jc: 'center', after: GW_LINE, ind: null, b: false },
+        2: { f: '黑体', sz: 32, outline: 1, jc: 'both', after: 0, ind: GW_IND2, b: false },
+        3: { f: '楷体', sz: 32, outline: 2, jc: 'both', after: 0, ind: GW_IND2, b: false },
+        4: { f: '仿宋', sz: 32, outline: 3, jc: 'both', after: 0, ind: GW_IND2, b: true },
+        5: { f: '仿宋', sz: 32, outline: 4, jc: 'both', after: 0, ind: GW_IND2, b: true },
+        6: { f: '仿宋', sz: 32, outline: 5, jc: 'both', after: 0, ind: GW_IND2, b: true }
+    };
+    var m = map[lvl] || map[4];
+    var runs = _gwRunsOf(el, _gwBase(m.f, m.f, m.sz, m.b), imgs);
+    return _gwParaXml(runs, { after: m.after, jc: m.jc, ind: m.ind, outline: m.outline });
+}
+function _gwListXml(list, depth, imgs, out) {
+    var ordered = list.tagName.toUpperCase() === 'OL';
+    var n = 0;
+    Array.prototype.slice.call(list.children).forEach(function (li) {
+        if (li.tagName.toUpperCase() !== 'LI') return;
+        n++;
+        var inlineHolder = document.createElement('span');
+        var subLists = [];
+        Array.prototype.slice.call(li.childNodes).forEach(function (c) {
+            if (c.nodeType === 1 && (c.tagName.toUpperCase() === 'UL' || c.tagName.toUpperCase() === 'OL')) subLists.push(c);
+            else if (c.nodeType === 1 && c.tagName.toUpperCase() === 'P') {
+                Array.prototype.slice.call(c.childNodes).forEach(function (pc) { inlineHolder.appendChild(pc.cloneNode(true)); });
+            } else inlineHolder.appendChild(c.cloneNode(true));
+        });
+        var runs = _gwRunXml(ordered ? (n + '. ') : '• ', _gwBase('仿宋', 'Times New Roman', 32)) +
+                   _gwRunsOf(inlineHolder, _gwBase('仿宋', 'Times New Roman', 32), imgs);
+        var leftChars = 200 * (depth + 1);
+        out.push(_gwParaXml(runs, { ind: 'w:leftChars="' + leftChars + '" w:left="' + (leftChars * 3.2) + '" w:hangingChars="200" w:hanging="640"' }));
+        subLists.forEach(function (sl) { _gwListXml(sl, depth + 1, imgs, out); });
+    });
+}
+function _gwPreXml(el, out) {
+    var text = el.textContent.replace(/\u00a0/g, ' ').replace(/\n+$/, '');
+    var lines = text.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+        out.push(_gwParaXml(_gwRunXml(lines[i] || ' ', { ascii: 'Courier New', eastAsia: '仿宋', sz: 24 }),
+            { jc: 'left', line: 300, lineRule: 'atLeast', shd: 'F2F2F2' }));
+    }
+}
+function _gwTableXml(tbl, imgs) {
+    var rows = Array.prototype.slice.call(tbl.rows);
+    if (!rows.length) return '';
+    var nCols = 0;
+    rows.forEach(function (r) {
+        var c = 0;
+        Array.prototype.slice.call(r.cells).forEach(function (cell) { c += cell.colSpan || 1; });
+        if (c > nCols) nCols = c;
+    });
+    if (!nCols) return '';
+    var colW = Math.floor(GW_CONTENT_W / nCols);
+    var borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function (s) {
+        return '<w:' + s + ' w:val="single" w:sz="4" w:space="0" w:color="000000"/>';
+    }).join('');
+    var xml = '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:jc w:val="center"/>' +
+        '<w:tblBorders>' + borders + '</w:tblBorders><w:tblLayout w:type="fixed"/>' +
+        '<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar>' +
+        '</w:tblPr><w:tblGrid>';
+    for (var g = 0; g < nCols; g++) xml += '<w:gridCol w:w="' + colW + '"/>';
+    xml += '</w:tblGrid>';
+    rows.forEach(function (tr, ri) {
+        var isHead = !!(tr.parentNode && tr.parentNode.tagName === 'THEAD');
+        if (!isHead && ri === 0) {
+            var ths = Array.prototype.slice.call(tr.cells).filter(function (c) { return c.tagName.toUpperCase() === 'TH'; });
+            if (ths.length && ths.length === tr.cells.length) isHead = true;
+        }
+        xml += '<w:tr>' + (isHead ? '<w:trPr><w:tblHeader/></w:trPr>' : '');
+        var ci = 0;
+        Array.prototype.slice.call(tr.cells).forEach(function (cell) {
+            var span = cell.colSpan || 1;
+            var runs = _gwRunsOf(cell, _gwBase('仿宋', 'Times New Roman', 24, isHead), imgs);
+            xml += '<w:tc><w:tcPr><w:tcW w:w="' + (colW * span) + '" w:type="dxa"/>' +
+                (span > 1 ? '<w:gridSpan w:val="' + span + '"/>' : '') + '<w:vAlign w:val="center"/></w:tcPr>' +
+                _gwParaXml(runs, { jc: isHead ? 'center' : 'left', line: 280, lineRule: 'atLeast', snapOff: true }) + '</w:tc>';
+            ci += span;
+        });
+        for (var k = ci; k < nCols; k++) xml += '<w:tc><w:tcPr><w:tcW w:w="' + colW + '" w:type="dxa"/></w:tcPr><w:p/></w:tc>';
+        xml += '</w:tr>';
+    });
+    return xml + '</w:tbl>';
+}
+function _gwImgMarkerPara(i) {
+    return _gwParaXml(_gwRunXml('__GWIMG' + i + '__', _gwBase('仿宋', 'Times New Roman', 32)), { jc: 'center', line: 240, lineRule: 'auto' });
+}
+function _gwAnyBlock(el, imgs, out) {
+    var start = imgs.length;
+    var tag = el.tagName.toUpperCase();
+    if (tag === 'HR') { out.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return; }
+    if (/page-break-after\s*:\s*always/i.test(el.getAttribute('style') || '')) {
+        out.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return;
+    }
+    if (tag === 'IMG') { imgs.push(el.getAttribute('src') || ''); }
+    else if (tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'H5' || tag === 'H6') {
+        out.push(_gwHeadingXml(el, parseInt(tag.charAt(1), 10), imgs));
+    }
+    else if (tag === 'P') {
+        out.push(_gwParaXml(_gwRunsOf(el, _gwBase('仿宋', 'Times New Roman', 32), imgs), { ind: GW_IND2 }));
+    }
+    else if (tag === 'UL' || tag === 'OL') { _gwListXml(el, 0, imgs, out); }
+    else if (tag === 'BLOCKQUOTE') {
+        Array.prototype.slice.call(el.childNodes).forEach(function (c) {
+            if (c.nodeType !== 1) return;
+            if (c.tagName.toUpperCase() === 'P') {
+                out.push(_gwParaXml(_gwRunsOf(c, _gwBase('楷体', 'Times New Roman', 32), imgs),
+                    { ind: 'w:leftChars="200" w:left="640" ' + GW_IND2 }));
+            } else _gwAnyBlock(c, imgs, out);
+        });
+    }
+    else if (tag === 'PRE') { _gwPreXml(el, out); }
+    else if (tag === 'TABLE') {
+        out.push(_gwTableXml(el, imgs));
+        out.push(_gwParaXml('', { line: 240, lineRule: 'auto' }));   // 表后补一段（Word 要求表格后有段落）
+    }
+    else {
+        Array.prototype.slice.call(el.childNodes).forEach(function (c) { if (c.nodeType === 1) _gwAnyBlock(c, imgs, out); });
+    }
+    // 本块内出现的图片 → 追加图片占位段（稍后替换为 drawing）
+    for (var i = start; i < imgs.length; i++) out.push(_gwImgMarkerPara(i));
+}
+// 图片媒体准备：data: / http(s) → {ext,b64,w,h}；失败为 null
+async function _gwPrepareMedia(srcs) {
+    var media = [];
+    for (var i = 0; i < srcs.length; i++) {
+        var src = srcs[i] || '', item = null;
+        try {
+            if (!/^(data:image\/|https?:\/\/)/i.test(src)) throw new Error('unsupported');
+            var resp = await fetch(src, { mode: 'cors' });
+            if (!resp.ok) throw new Error('http ' + resp.status);
+            var blob = await resp.blob();
+            if (!/^image\//.test(blob.type)) throw new Error('not image');
+            var buf = await blob.arrayBuffer();
+            var u8 = new Uint8Array(buf), bin = '';
+            for (var j = 0; j < u8.length; j += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(j, j + 0x8000));
+            var ext = (blob.type.split('/')[1] || 'png').toLowerCase().replace('jpeg', 'jpg');
+            var w = 0, h = 0;
+            try {
+                var bm = await createImageBitmap(blob);
+                w = bm.width; h = bm.height; bm.close && bm.close();
+            } catch (e) { w = 0; h = 0; }
+            if (w > 0) item = { ext: ext, b64: btoa(bin), w: w, h: h };
+        } catch (e) { item = null; }
+        media.push(item);
+    }
+    return media;
+}
+function _gwDrawingXml(rid, wEmu, hEmu, idx) {
+    return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
+        '<wp:extent cx="' + wEmu + '" cy="' + hEmu + '"/>' +
+        '<wp:docPr id="' + (idx + 1) + '" name="图片 ' + (idx + 1) + '"/>' +
+        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+        '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+        '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+        '<pic:nvPicPr><pic:cNvPr id="' + (idx + 1) + '" name="img' + idx + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
+        '<pic:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+        '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + wEmu + '" cy="' + hEmu + '"/></a:xfrm>' +
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
+        '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+}
+function _gwFooterXml(align) {
+    var rpr = '<w:rPr><w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体" w:cs="宋体"/>' +
+        '<w:color w:val="000000"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>';
+    var lead = align === 'left' ? '　' : '';   // 空一字
+    var tail = align === 'right' ? '　' : '';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        '<w:p><w:pPr><w:jc w:val="' + align + '"/></w:pPr>' +
+        '<w:r>' + rpr + '<w:t xml:space="preserve">' + lead + '—</w:t></w:r>' +
+        '<w:r>' + rpr + '<w:fldChar w:fldCharType="begin"/></w:r>' +
+        '<w:r>' + rpr + '<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
+        '<w:r>' + rpr + '<w:fldChar w:fldCharType="end"/></w:r>' +
+        '<w:r>' + rpr + '<w:t xml:space="preserve">—' + tail + '</w:t></w:r>' +
+        '</w:p></w:ftr>';
+}
+var GW_SECTPR = '<w:sectPr>' +
+    '<w:footerReference w:type="default" r:id="rIdFtrOdd"/>' +
+    '<w:footerReference w:type="even" r:id="rIdFtrEven"/>' +
+    '<w:pgSz w:w="11906" w:h="16838"/>' +
+    '<w:pgMar w:top="' + DOCX_MARGINS_GW.top + '" w:right="' + DOCX_MARGINS_GW.right +
+    '" w:bottom="' + DOCX_MARGINS_GW.bottom + '" w:left="' + DOCX_MARGINS_GW.left +
+    '" w:header="720" w:footer="1587" w:gutter="0"/>' +
+    '</w:sectPr>';   // 公文版心与 DOCX_MARGINS_GW 同源；页脚 1587 twips ≈ 距版心下边缘 7mm
+var GW_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:docDefaults><w:rPrDefault><w:rPr>' +
+    '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="仿宋" w:cs="Times New Roman"/>' +
+    '<w:color w:val="000000"/><w:sz w:val="32"/><w:szCs w:val="32"/>' +
+    '<w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/>' +
+    '</w:rPr></w:rPrDefault>' +
+    '<w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="0" w:line="576" w:lineRule="exact"/></w:pPr></w:pPrDefault>' +
+    '</w:docDefaults>' +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+    '</w:styles>';
+var GW_SETTINGS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/><w:evenAndOddHeaders/>' +
+    '</w:settings>';
+var GW_ROOT_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+    '</Relationships>';
+function _gwDocRels(media) {
+    var r = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rIdFtrOdd" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+        '<Relationship Id="rIdFtrEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>' +
+        '<Relationship Id="rIdSty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        '<Relationship Id="rIdSet" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>';
+    media.forEach(function (m, i) {
+        if (m) r += '<Relationship Id="rIdImg' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image' + (i + 1) + '.' + m.ext + '"/>';
+    });
+    return r + '</Relationships>';
+}
+function _gwContentTypes(media) {
+    var exts = {};
+    media.forEach(function (m) { if (m) exts[m.ext] = true; });
+    var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>';
+    if (exts.png) ct += '<Default Extension="png" ContentType="image/png"/>';
+    if (exts.jpg) ct += '<Default Extension="jpg" ContentType="image/jpeg"/>';
+    if (exts.jpeg) ct += '<Default Extension="jpeg" ContentType="image/jpeg"/>';
+    if (exts.gif) ct += '<Default Extension="gif" ContentType="image/gif"/>';
+    if (exts.bmp) ct += '<Default Extension="bmp" ContentType="image/bmp"/>';
+    return ct +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+        '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' +
+        '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
+        '<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
+        '</Types>';
+}
+// 主函数：marked 生成的 HTML → 解析 DOM → 逐块转 OOXML → 打包 docx
+async function downloadGwDocx(bodyHtml, filename) {
+    if (typeof JSZip === 'undefined') { alert('JSZip 库未加载，请检查网络后刷新页面。'); return; }
+    try {
+        var dom = new DOMParser().parseFromString(bodyHtml, 'text/html');
+        var out = [], imgs = [];
+        Array.prototype.slice.call(dom.body.childNodes).forEach(function (n) {
+            if (n.nodeType === 3) {
+                if (n.nodeValue.trim()) out.push(_gwParaXml(_gwRunXml(n.nodeValue.trim(), _gwBase('仿宋', 'Times New Roman', 32)), { ind: GW_IND2 }));
+                return;
+            }
+            if (n.nodeType === 1) _gwAnyBlock(n, imgs, out);
+        });
+        var media = await _gwPrepareMedia(imgs);
+
+        // 图片占位符 → 真实 drawing / 失败占位文字
+        for (var i = 0; i < media.length; i++) {
+            var marker = _gwRunXml('__GWIMG' + i + '__', _gwBase('仿宋', 'Times New Roman', 32));
+            var replacement;
+            if (media[i]) {
+                var rid = 'rIdImg' + (i + 1);
+                var wEmu = media[i].w * 9525, hEmu = media[i].h * 9525;
+                var maxW = 5616000;   // 版心宽 156mm（1mm = 36000 EMU）
+                if (wEmu > maxW) { hEmu = Math.round(hEmu * maxW / wEmu); wEmu = maxW; }
+                replacement = _gwDrawingXml(rid, wEmu, hEmu, i);
+            } else {
+                replacement = _gwRunXml('【图片：无法嵌入，请手动插入】', _gwBase('仿宋', 'Times New Roman', 32));
+            }
+            for (var j = 0; j < out.length; j++) {
+                if (out[j].indexOf(marker) !== -1) out[j] = out[j].split(marker).join(replacement);
+            }
+        }
+
+        var docXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+            'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+            '<w:body>' + out.join('') + GW_SECTPR + '</w:body></w:document>';
+
+        var zip = new JSZip();
+        zip.file('[Content_Types].xml', _gwContentTypes(media));
+        zip.folder('_rels').file('.rels', GW_ROOT_RELS);
+        zip.file('word/document.xml', docXml);
+        zip.file('word/styles.xml', GW_STYLES);
+        zip.file('word/settings.xml', GW_SETTINGS);
+        zip.file('word/footer1.xml', _gwFooterXml('right'));   // 单页码 居右空一字
+        zip.file('word/footer2.xml', _gwFooterXml('left'));   // 双页码 居左空一字
+        zip.folder('word/_rels').file('document.xml.rels', _gwDocRels(media));
+        for (var k = 0; k < media.length; k++) {
+            if (media[k]) zip.file('word/media/image' + (k + 1) + '.' + media[k].ext, media[k].b64, { base64: true });
+        }
+        var blob = await zip.generateAsync({
+            type: 'blob',
+            mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        });
+        triggerDownload(blob, filename.replace(/\.doc$/, '.docx'));
+    } catch (e) {
+        console.error('公文 Word 生成失败:', e);
+        alert('生成失败：' + ((e && e.message) || String(e)));
+    }
+}
 
 function preprocessPageBreaks(text) {
     // ★ V8.0: 单独成行的 --- / *** / ___ 若紧跟正文行，marked 会把上一行解析成 setext h2 而非 <hr>；
@@ -1914,17 +2544,22 @@ function preprocessPageBreaks(text) {
     return text.replace(/<div\s+style=["']page-break-after\s*:\s*always;?["']\s*>\s*<\/div>/gi, '\n\n---\n\n');
 }
 function renderWord() {
-    var input = translateMathSymbols(document.getElementById('word-input').value);
+    var input = _smartQuotes(translateMathSymbols(document.getElementById('word-input').value));
     // ★ V7.9: 预览输出统一走 sanitizePreviewHtml 轻量过滤
     document.getElementById('word-preview').innerHTML = sanitizePreviewHtml(cleanupList(hrToVisual(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))));
 }
 function downloadWord() {
-    var input = translateMathSymbols(document.getElementById('word-input').value);
+    var input = _smartQuotes(translateMathSymbols(document.getElementById('word-input').value));
+    var filename = (extractEnglishFilename(input) || 'AI_Article') + '.docx';
+    // ★ V8.4: 公文版式 → 直构 OOXML（字体/行距/页码精确可控）；常规版式 → 原 html-docx-js 链路
+    if (WORD_MODE === 'gw') {
+        var html = cleanupList(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))));
+        downloadGwDocx(html, filename);
+        return;
+    }
     downloadDocx(
         cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))),
-        (extractEnglishFilename(input) || 'AI_Article') + '.docx',
-        GONGWEN_CSS,        // ★ V8.3: 公文版式（二号小标宋标题 / 三号仿宋正文 / 分级字体）
-        DOCX_MARGINS_GW     // ★ V8.3: 公文版心 上3.7 右2.6 下3.5 左2.8 cm
+        filename
     );
 }
 
@@ -1946,7 +2581,7 @@ async function downloadExcel() {
         var input = document.getElementById('excel-input').value;
         var engName = (extractEnglishFilename(input) || 'AI_Complete_Table').substring(0, 80);
         var workbook = new ExcelJS.Workbook();
-        workbook.creator = 'AI 全能转换神器 V8.3'; workbook.created = new Date();
+        workbook.creator = 'AI 全能转换神器 V8.4'; workbook.created = new Date();
         var fixedSheetNames = ['语块', '单词'], usedSheetNames = {};
         Array.from(tables).forEach(function (table, i) {
             var parsed = tableToArray(table);
@@ -2512,6 +3147,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // ★ FIX 4: 加载保存的字符上限
     loadChunkLimit();
+
+    // ★ V8.4: 恢复上次选择的版式（公文 / 常规），默认公文
+    try {
+        var savedMode = localStorage.getItem(WORD_MODE_STORAGE_KEY);
+        setWordMode(savedMode === 'normal' ? 'normal' : 'gw');
+    } catch (e) { setWordMode('gw'); }
 
     // ★ FIX 3: 初始化指令合成的两个默认插入段（★ V8.1: skipScroll，初始化不滚动）
     addComposeBlock(true);
