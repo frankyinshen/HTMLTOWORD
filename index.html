@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>AI 全能转换神器 V8.4</title>
+    <title>AI 全能转换神器 V8.5</title>
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -279,6 +279,13 @@
         .mode-btn + .mode-btn { border-left: 1px solid #d0e4f5; }
         .mode-btn.active { background: #0078d4; color: #fff; }
         .mode-hint { font-size: 12px; color: #888; line-height: 1.5; }
+        /* ★ V8.5: 页码位置选择器（与版式开关同排，控制 Word 与 PDF 页码） */
+        .pgnum-label { font-size: 13px; color: #555; flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; }
+        .pgnum-select {
+            padding: 5px 8px; font-size: 13px; border: 2px solid #0078d4; border-radius: 6px;
+            background: #fff; color: #333; cursor: pointer; flex-shrink: 0; outline: none;
+        }
+        .pgnum-select:focus { border-color: #005a9e; }
         .pdf-toast {
             position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
             background: rgba(20, 20, 20, 0.92); color: #fff; padding: 10px 20px;
@@ -299,7 +306,7 @@
     <button class="tab-btn" onclick="switchTab('html', this)">🌐 HTML 代码转 Word</button>
     <button class="tab-btn" onclick="switchTab('voiceover', this)">🎙️ 文本切割</button>
     <button class="tab-btn" onclick="switchTab('compose', this)">🧩 指令合成</button>
-    <span class="version-badge">V8.4</span>
+    <span class="version-badge">V8.5</span>
 </div>
 
 <!-- 1. 普通 Word -->
@@ -312,6 +319,17 @@
                 <button type="button" class="mode-btn active" id="mode-btn-gw" onclick="setWordMode('gw')">公文版式</button>
                 <button type="button" class="mode-btn" id="mode-btn-normal" onclick="setWordMode('normal')">常规版式</button>
             </div>
+            <!-- ★ V8.5: 页码位置选择（Word 与 PDF 同时生效，选择记忆在浏览器） -->
+            <label class="pgnum-label" for="word-pgnum-select">页码
+                <select id="word-pgnum-select" class="pgnum-select" onchange="setWordPgNum(this.value)"
+                    title="页码在页底的位置：对「下载 Word」和「下载 PDF」同时生效；选「不显示」则 Word/PDF 均无页码（常规 PDF 恢复浏览器自动分页）">
+                    <option value="center">居中</option>
+                    <option value="left">居左</option>
+                    <option value="right">居右</option>
+                    <option value="gb">公文标准·单页右双页左</option>
+                    <option value="none">不显示</option>
+                </select>
+            </label>
             <span class="mode-hint" id="word-mode-hint"></span>
             <div style="flex:1"></div>
             <button class="action-btn clear" onclick="clearContent('word')">清空</button>
@@ -507,6 +525,19 @@
 <script>
 'use strict';
 
+// ══════════════════════════════════════════════════════
+// ★ V8.5 更新说明（相对 V8.4 的一项改动 —— 其余逻辑均未改动）
+// 1.【页码位置可选】普通文章页新增「页码」下拉：居中（默认）/ 居左 /
+//    居右 / 公文标准（单页码居右空一字、双页码居左空一字）/ 不显示，
+//    选择记忆在浏览器。对「下载 Word」与「下载 PDF」同时生效：
+//    · 公文 Word：单页码页脚按所选位置生成；选「公文标准」时才启用
+//      奇偶页脚（footer1 居右 + footer2 居左 + evenAndOddHeaders）。
+//    · 常规 Word：页脚注入同样按所选位置；「公文标准」输出 GB 式
+//      「— N —」页码（含 settings.xml 奇偶开关手术）；「不显示」不再注入页脚。
+//    · 公文 PDF：分页引擎每页页码条按所选位置摆放；「不显示」时正文
+//      撑满整个版心（225mm）。
+//    · 常规 PDF：选了位置（≠不显示）时改走分页引擎逐页附页码（与
+//      公文同一引擎，拆点只在行与行之间）；「不显示」保持浏览器自动分页。
 // ══════════════════════════════════════════════════════
 // ★ V8.4 更新说明（相对 V8.3 的五项改动 —— 其余逻辑均未改动）
 // 1.【公文/常规切换】普通文章页新增「公文版式 / 常规版式」切换开关：
@@ -1289,10 +1320,12 @@ var MARGINS = docxMarginsAttr(DOCX_MARGINS_STD);   // 兼容旧引用（若有�
 // 生成段间换页段落（Word nextPage section break）
 // ★ V7.9 修复：OOXML 规定 sectPr 内 footerReference 必须排在 type/pgSz/pgMar 之前，
 //   旧版顺序属 schema 违规，部分 Word 版本会提示"文档有问题需要修复"。
-function makePageBreakParagraph(footerRid, margins) {
+// ★ V8.5: evenRid —— 选「公文标准」页码时，每个中间 sectPr 同步引用偶数页页脚
+function makePageBreakParagraph(footerRid, margins, evenRid) {
     return '<w:p>' +
         '<w:pPr><w:sectPr>' +
         (footerRid ? '<w:footerReference w:type="default" r:id="' + footerRid + '"/>' : '') +
+        (evenRid ? '<w:footerReference w:type="even" r:id="' + evenRid + '"/>' : '') +
         '<w:type w:val="nextPage"/>' +
         '<w:pgSz w:w="' + A4_W + '" w:h="' + A4_H + '" w:orient="portrait"/>' +
         '<w:pgMar ' + docxMarginsAttr(margins || DOCX_MARGINS_STD) + '/>' +
@@ -1301,19 +1334,21 @@ function makePageBreakParagraph(footerRid, margins) {
 }
 
 // 构建最终 document.xml
-function buildDocumentXml(chunkCount, footerRid, margins) {
+// ★ V8.5: evenRid —— 偶数页页脚引用（仅「公文标准」页码时传入）
+function buildDocumentXml(chunkCount, footerRid, margins, evenRid) {
     var ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
              'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
     var body = '';
     for (var i = 0; i < chunkCount; i++) {
         body += '<w:altChunk r:id="chunk' + i + '"/>';
        if (i < chunkCount - 1) {
-            body += makePageBreakParagraph(footerRid, margins);
+            body += makePageBreakParagraph(footerRid, margins, evenRid);
         }
     }
     // 最终 sectPr（含页码 footer 引用）
     var finalSectPr = '<w:sectPr>';
     if (footerRid) finalSectPr += '<w:footerReference w:type="default" r:id="' + footerRid + '"/>';
+    if (evenRid) finalSectPr += '<w:footerReference w:type="even" r:id="' + evenRid + '"/>';
     finalSectPr += '<w:pgSz w:w="' + A4_W + '" w:h="' + A4_H + '" w:orient="portrait"/>' +
                    '<w:pgMar ' + docxMarginsAttr(margins || DOCX_MARGINS_STD) + '/>' +
                    '</w:sectPr>';
@@ -1322,7 +1357,8 @@ function buildDocumentXml(chunkCount, footerRid, margins) {
 }
 
 // 构建 _rels/document.xml.rels
-function buildRels(chunkCount, footerRid) {
+// ★ V8.5: evenRid / hasSettings —— 公文标准页码时追加偶数页页脚与 settings 部件
+function buildRels(chunkCount, footerRid, evenRid, hasSettings) {
     var ns = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"';
     var rels = '';
     for (var i = 0; i < chunkCount; i++) {
@@ -1335,12 +1371,23 @@ function buildRels(chunkCount, footerRid) {
                 ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"' +
                 ' Target="footer1.xml"/>';
     }
+    if (evenRid) {
+        rels += '<Relationship Id="' + evenRid + '"' +
+                ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"' +
+                ' Target="footer2.xml"/>';
+    }
+    if (hasSettings) {
+        rels += '<Relationship Id="rIdSettings1"' +
+                ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"' +
+                ' Target="settings.xml"/>';
+    }
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
            '<Relationships ' + ns + '>' + rels + '</Relationships>';
 }
 
 // 构建 [Content_Types].xml
-function buildContentTypes(chunkCount, hasFooter) {
+// ★ V8.5: hasEvenFooter / hasSettings 对应部件的 Override 声明
+function buildContentTypes(chunkCount, hasFooter, hasEvenFooter, hasSettings) {
     var ns = 'xmlns="http://schemas.openxmlformats.org/package/2006/content-types"';
     var overrides = '<Override PartName="/word/document.xml"' +
         ' ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>';
@@ -1351,6 +1398,14 @@ function buildContentTypes(chunkCount, hasFooter) {
         overrides += '<Override PartName="/word/footer1.xml"' +
             ' ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>';
     }
+    if (hasEvenFooter) {
+        overrides += '<Override PartName="/word/footer2.xml"' +
+            ' ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>';
+    }
+    if (hasSettings) {
+        overrides += '<Override PartName="/word/settings.xml"' +
+            ' ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>';
+    }
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
            '<Types ' + ns + '>' +
            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
@@ -1359,14 +1414,21 @@ function buildContentTypes(chunkCount, hasFooter) {
            overrides + '</Types>';
 }
 
-// 页码 footer XML
-var FOOTER_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-    '<w:p><w:pPr><w:jc w:val="center"/></w:pPr>' +
-    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-    '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="end"/></w:r>' +
-    '</w:p></w:ftr>';
+// 页码 footer XML —— ★ V8.5: 位置可选（居中/居左/居右），取代固定居中的 FOOTER_XML
+function _stdFooterXml(align) {
+    var a = (align === 'left' || align === 'right') ? align : 'center';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        '<w:p><w:pPr><w:jc w:val="' + a + '"/></w:pPr>' +
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+        '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>' +
+        '</w:p></w:ftr>';
+}
+// settings.xml（启用奇偶页眉页脚）—— 常规 Word 选「公文标准」页码时使用
+var SETTINGS_EVEN_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:evenAndOddHeaders/></w:settings>';
 
 // .rels（根）
 var ROOT_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -1375,7 +1437,9 @@ var ROOT_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '</Relationships>';
 
 // ★ 主函数：把含 WORD_PB 占位的 HTML 按段拆分，生成多 altChunk docx
-async function downloadDocxMultiChunk(bodyContent, filename, extraCss, margins) {
+//   pgnum：页码位置（仅普通文章页传入 WORD_PGNUM；其余页面缺省 'center'，
+//   保持 V8.4 及以前的固定居中行为，不受普通文章页选择器影响）
+async function downloadDocxMultiChunk(bodyContent, filename, extraCss, margins, pgnum) {
     if (typeof htmlDocx === 'undefined') { alert('html-docx-js 库未加载，请检查网络后刷新。'); return; }
     if (typeof JSZip === 'undefined') { alert('JSZip 库未加载，请检查网络后刷新。'); return; }
     var m = margins || DOCX_MARGINS_STD;
@@ -1398,7 +1462,12 @@ async function downloadDocxMultiChunk(bodyContent, filename, extraCss, margins) 
 
         // 3. 构建新 docx ZIP
         var zip = new JSZip();
-        var footerRid = 'rIdFooter1';
+        // ★ V8.5: 页码位置按选择生成 —— none=不注入页脚；gb=公文标准
+        //   （单页居右空一字 + 双页居左空一字 + evenAndOddHeaders 奇偶开关）
+        var pn = pgnum || 'center';
+        var footerRid = null, evenRid = null;
+        if (pn === 'gb') { footerRid = 'rIdFtr1'; evenRid = 'rIdFtr2'; }
+        else if (pn !== 'none') footerRid = 'rIdFooter1';
 
         // 写入每段 MHT
         for (var j = 0; j < mhtBuffers.length; j++) {
@@ -1406,17 +1475,21 @@ async function downloadDocxMultiChunk(bodyContent, filename, extraCss, margins) 
         }
 
         // 写入 document.xml（含多 altChunk + 段间 nextPage sectPr + A4）
-        zip.file('word/document.xml', buildDocumentXml(mhtBuffers.length, footerRid, m));
+        zip.file('word/document.xml', buildDocumentXml(mhtBuffers.length, footerRid, m, evenRid));
 
-        // 写入页码 footer
-        zip.file('word/footer1.xml', FOOTER_XML);
+        // 写入页码 footer（★ V8.5: 按所选位置；gb 时用 GB 式「— N —」页脚）
+        if (footerRid) zip.file('word/footer1.xml', pn === 'gb' ? _gwFooterXml('right', true) : _stdFooterXml(pn));
+        if (evenRid) {
+            zip.file('word/footer2.xml', _gwFooterXml('left', true));
+            zip.file('word/settings.xml', SETTINGS_EVEN_XML);
+        }
 
         // 写入 _rels
         zip.folder('_rels').file('.rels', ROOT_RELS);
-        zip.folder('word/_rels').file('document.xml.rels', buildRels(mhtBuffers.length, footerRid));
+        zip.folder('word/_rels').file('document.xml.rels', buildRels(mhtBuffers.length, footerRid, evenRid, !!evenRid));
 
         // 写入 Content_Types
-        zip.file('[Content_Types].xml', buildContentTypes(mhtBuffers.length, true));
+        zip.file('[Content_Types].xml', buildContentTypes(mhtBuffers.length, !!footerRid, !!evenRid, !!evenRid));
 
         // 4. 生成最终 blob 并下载
         var finalBlob = await zip.generateAsync({
@@ -1431,37 +1504,63 @@ async function downloadDocxMultiChunk(bodyContent, filename, extraCss, margins) 
     }
 }
 
-async function addPageNumberToDocx(blob) {
+async function addPageNumberToDocx(blob, pgnum) {
     if (typeof JSZip === 'undefined') return blob;
     try {
         var zip = await JSZip.loadAsync(blob);
-        var footerXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
-            '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">\n' +
-            '  <w:p><w:pPr><w:jc w:val="center"/></w:pPr>\n' +
-            '    <w:r><w:fldChar w:fldCharType="begin"/></w:r>\n' +
-            '    <w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>\n' +
-            '    <w:r><w:fldChar w:fldCharType="end"/></w:r>\n' +
-            '  </w:p>\n</w:ftr>';
-        zip.file('word/footer1.xml', footerXml);
-        var ct = await zip.file('[Content_Types].xml').async('text');
-        if (ct.indexOf('wordprocessingml.footer+xml') === -1) {
-            ct = ct.replace('</Types>', '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>');
-            zip.file('[Content_Types].xml', ct);
-        }
-        var rels = await zip.file('word/_rels/document.xml.rels').async('text');
-        var usedIds = [], rm; var ridRe = /Id="([^"]+)"/g;
-        while ((rm = ridRe.exec(rels)) !== null) usedIds.push(rm[1]);
-        var frid = 'rIdFooter1', fn = 1;
-        while (usedIds.indexOf(frid) !== -1) { fn++; frid = 'rIdFooter' + fn; }
-        if (rels.indexOf('footer1.xml') === -1) {
-            rels = rels.replace('</Relationships>', '<Relationship Id="' + frid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>');
-            zip.file('word/_rels/document.xml.rels', rels);
-        }
         var docXml = await zip.file('word/document.xml').async('text');
-        if (docXml.indexOf(frid) === -1) {
-            var ftrRef = '<w:footerReference w:type="default" r:id="' + frid + '"/>';
-            if (docXml.indexOf('<w:sectPr') !== -1) { docXml = docXml.replace(/(<w:sectPr[^>]*>)/, '$1' + ftrRef); }
-            else { docXml = docXml.replace('</w:body>', '<w:sectPr>' + ftrRef + '</w:sectPr></w:body>'); }
+        // ★ V8.5: 页码位置按选择生成 —— none=不注入页脚（仅做 A4 修正）；
+        //   gb=公文标准（奇右偶左双页脚 + settings.xml 奇偶开关）；
+        //   center/left/right=单一页脚按所选对齐；缺省 center（非普通文章页）
+        var pn = pgnum || 'center';
+        if (pn !== 'none') {
+            var isGb = (pn === 'gb');
+            zip.file('word/footer1.xml', isGb ? _gwFooterXml('right', true) : _stdFooterXml(pn));
+            var hadSettings = !!zip.file('word/settings.xml');
+            if (isGb) {
+                zip.file('word/footer2.xml', _gwFooterXml('left', true));
+                if (!hadSettings) zip.file('word/settings.xml', SETTINGS_EVEN_XML);
+                else {
+                    var stXml = await zip.file('word/settings.xml').async('text');
+                    if (stXml.indexOf('evenAndOddHeaders') === -1) {
+                        stXml = stXml.replace(/<\/w:settings>/, '<w:evenAndOddHeaders/></w:settings>');
+                        zip.file('word/settings.xml', stXml);
+                    }
+                }
+            }
+            var ct = await zip.file('[Content_Types].xml').async('text');
+            if (ct.indexOf('wordprocessingml.footer+xml') === -1) {
+                var addCt = '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>';
+                if (isGb) addCt += '<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>';
+                if (isGb && !hadSettings) addCt += '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>';
+                ct = ct.replace('</Types>', addCt + '</Types>');
+                zip.file('[Content_Types].xml', ct);
+            }
+            var rels = await zip.file('word/_rels/document.xml.rels').async('text');
+            var usedIds = [], rm; var ridRe = /Id="([^"]+)"/g;
+            while ((rm = ridRe.exec(rels)) !== null) usedIds.push(rm[1]);
+            function nextRid(base) {
+                var n = 1, id = base + n;
+                while (usedIds.indexOf(id) !== -1) { n++; id = base + n; }
+                usedIds.push(id);
+                return id;
+            }
+            var frid = nextRid('rIdFooter');
+            var erid = isGb ? nextRid('rIdFooter') : null;
+            var srid = (isGb && !hadSettings) ? nextRid('rIdSettings') : null;
+            if (rels.indexOf('footer1.xml') === -1) {
+                var addR = '<Relationship Id="' + frid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>';
+                if (erid) addR += '<Relationship Id="' + erid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>';
+                if (srid) addR += '<Relationship Id="' + srid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>';
+                rels = rels.replace('</Relationships>', addR + '</Relationships>');
+                zip.file('word/_rels/document.xml.rels', rels);
+            }
+            if (docXml.indexOf(frid) === -1) {
+                var ftrRef = '<w:footerReference w:type="default" r:id="' + frid + '"/>';
+                if (erid) ftrRef += '<w:footerReference w:type="even" r:id="' + erid + '"/>';
+                if (docXml.indexOf('<w:sectPr') !== -1) { docXml = docXml.replace(/(<w:sectPr[^>]*>)/, '$1' + ftrRef); }
+                else { docXml = docXml.replace('</w:body>', '<w:sectPr>' + ftrRef + '</w:sectPr></w:body>'); }
+            }
         }
         // ★ V7.7 A4 页面：html-docx-js 硬编码 Letter(12240×15840)，用字符串替换改为 A4(11906×16838)
         docXml = docXml.replace(/w:w="12240"\s+w:h="15840"/g, 'w:w="11906" w:h="16838"');
@@ -1471,11 +1570,11 @@ async function addPageNumberToDocx(blob) {
     } catch (e) { console.warn('Word 页码注入失败:', e); return blob; }
 }
 
-async function downloadDocx(bodyContent, filename, extraCss, margins) {
+async function downloadDocx(bodyContent, filename, extraCss, margins, pgnum) {
     var m = margins || DOCX_MARGINS_STD;
     // ★ V7.8: 有分页符时走多段合并路径，无分页符退回单段路径（兼容旧逻辑）
     if (bodyContent.indexOf(WORD_PB) !== -1) {
-        return downloadDocxMultiChunk(bodyContent, filename, extraCss, m);
+        return downloadDocxMultiChunk(bodyContent, filename, extraCss, m, pgnum);
     }
     // 单段：无分页符，走原有路径（加页码+A4）
     if (typeof htmlDocx === 'undefined') { alert('html-docx-js 库未加载，请检查网络后刷新。'); return; }
@@ -1483,7 +1582,7 @@ async function downloadDocx(bodyContent, filename, extraCss, margins) {
         orientation: 'portrait',
         margins: { top: m.top, right: m.right, bottom: m.bottom, left: m.left }
     });
-    blob = await addPageNumberToDocx(blob);
+    blob = await addPageNumberToDocx(blob, pgnum);
     triggerDownload(blob, filename.replace(/\.doc$/, '.docx'));
 }
 
@@ -1935,6 +2034,16 @@ var NORMAL_PRINT_CSS =
     '.pdf-root th { background:#f2f2f2; font-weight:bold; text-align:center; }' +
     '.pdf-root img { max-width:100%; height:auto; }' +
     '.pdf-root pre { font-family:Consolas,"Courier New",monospace; font-size:10.5pt; line-height:1.5; background:#f6f6f6; padding:8px; white-space:pre-wrap; margin:8pt 0; }';
+// ★ V8.5: 同步注入主文档 —— 常规版式分页引擎在页面内测量页高时，
+//   与打印导出文档用同一份 CSS（与 GW_CSS_TEXT 注入策略一致，避免测量失真）。
+//   .pdf-root 仅出现在隐藏测量容器与打印 iframe 中，不影响工具页自身样式。
+(function _injectNormalPrintCss() {
+    try {
+        var st = document.createElement('style');
+        st.textContent = NORMAL_PRINT_CSS;
+        document.head.appendChild(st);
+    } catch (e) {}
+})();
 
 function _buildPrintHtml(contentHtml, page, extraCss, title, wrapperClass) {
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _gwXmlEsc(title || 'Document') + '</title>' +
@@ -1969,32 +2078,77 @@ function _pdfWaitImages(win, maxMs) {
 }
 
 // 公文打印版式：版心 156×225mm，每页一张 .pgwrap（版心满高），
-// 正文装填 218mm，版心底边放 GB/T 9704 页码「— N —」（单页居右空一字、双页居左空一字）
-var GW_PRINT_EXTRA_CSS =
-    '.pgwrap{position:relative;height:225mm;page-break-after:always;break-after:page;overflow:visible;}' +
-    '.pgwrap:last-child{page-break-after:auto;break-after:auto;}' +
-    '.pgnum{position:absolute;bottom:0;font-size:14pt;font-family:"宋体","SimSun",serif;color:#000;}' +
-    '.pgnum.odd{right:5mm;}' +
-    '.pgnum.even{left:5mm;}' +
-    '.pdf-page ul,.pdf-page ol{margin:0;}' +
-    'img{max-width:100%;height:auto;}';
+// 正文装填高度由页码设置决定（有页码 218mm / 无页码整版心），
+// 版心底边放页码「— N —」。
+// ★ V8.5: 页码定位 CSS 按所选位置生成（wrapHMm = 版心高 mm）
+function _pgNumCss(pn, wrapHMm) {
+    var css = '.pgwrap{position:relative;height:' + wrapHMm + 'mm;page-break-after:always;break-after:page;overflow:visible;}' +
+        '.pgwrap:last-child{page-break-after:auto;break-after:auto;}';
+    if (pn !== 'none') {
+        css += '.pgnum{position:absolute;bottom:0;font-size:14pt;font-family:"宋体","SimSun",serif;color:#000;}';
+        if (pn === 'gb') css += '.pgnum.odd{right:5mm;}.pgnum.even{left:5mm;}';     // 单页右空一字·双页左空一字
+        else if (pn === 'center') css += '.pgnum{left:0;right:0;text-align:center;}';
+        else if (pn === 'left') css += '.pgnum{left:0;}';
+        else css += '.pgnum{right:0;}';
+    }
+    css += '.pdf-page ul,.pdf-page ol{margin:0;}' +
+        'img{max-width:100%;height:auto;}';
+    return css;
+}
 
 // 公文打印文档：复用分页引擎逐页装填（拆点永远在行与行之间），每页附页码
+// ★ V8.5: 页码位置按选择生成；「不显示」时正文撑满整个版心
 function _gwPrintDocHtml(src, page, title) {
-    var built = _pdfBuildPages(src, page, 'word-style gw-page', 218);   // 正文区 218mm，余下留给页码
+    var pn = WORD_PGNUM;
+    var fill = (pn === 'none') ? null : 218;   // 无页码时用默认版心满高 225mm
+    var built = _pdfBuildPages(src, page, 'word-style gw-page', fill);
     try {
         if (!built.pages.length) return null;
         var sheets = '';
         for (var i = 0; i < built.pages.length; i++) {
-            var cls = ((i + 1) % 2 === 1) ? 'odd' : 'even';
-            sheets += '<div class="pgwrap">' + built.pages[i].outerHTML +
-                '<div class="pgnum ' + cls + '">— ' + (i + 1) + ' —</div></div>';
+            var numDiv = '';
+            if (pn !== 'none') {
+                var cls = (pn === 'gb') ? (' ' + (((i + 1) % 2 === 1) ? 'odd' : 'even')) : '';
+                numDiv = '<div class="pgnum' + cls + '">— ' + (i + 1) + ' —</div>';
+            }
+            sheets += '<div class="pgwrap">' + built.pages[i].outerHTML + numDiv + '</div>';
         }
         return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _gwXmlEsc(title || 'Document') + '</title>' +
             '<style>' +
             '@page{size:A4;margin:' + page.top + 'mm ' + page.right + 'mm ' + page.bottom + 'mm ' + page.left + 'mm;}' +
             'html,body{margin:0;padding:0;background:#fff;}' +
-            GW_CSS_TEXT + GW_PRINT_EXTRA_CSS +
+            GW_CSS_TEXT + _pgNumCss(pn, 297 - page.top - page.bottom) +
+            '</style></head><body>' + sheets + '</body></html>';
+    } finally {
+        if (built.holder && built.holder.parentNode) built.holder.parentNode.removeChild(built.holder);
+    }
+}
+
+// ★ V8.5: 常规版式打印文档（普通文章页且页码 ≠ 不显示时）—— 与公文共用同一
+//   分页引擎逐页装填，每页附页码条；测量与打印用同一份 NORMAL_PRINT_CSS。
+//   「不显示」时不走本函数，保持浏览器自动分页（原路径）。
+function _stdPrintDocHtml(src, page, title) {
+    var pn = WORD_PGNUM;
+    var wrapHMm = 297 - page.top - page.bottom;               // 版心高（常规 A4 边距下 270mm）
+    var fillMm = (pn === 'none') ? null : (wrapHMm - 8);      // 留 8mm 给底部页码
+    var built = _pdfBuildPages(src, page, 'pdf-root', fillMm);
+    try {
+        if (!built.pages.length) return null;
+        var sheets = '';
+        for (var i = 0; i < built.pages.length; i++) {
+            var numDiv = '';
+            if (pn !== 'none') {
+                var cls = (pn === 'gb') ? (' ' + (((i + 1) % 2 === 1) ? 'odd' : 'even')) : '';
+                numDiv = '<div class="pgnum' + cls + '">' +
+                    (pn === 'gb' ? ('— ' + (i + 1) + ' —') : String(i + 1)) + '</div>';
+            }
+            sheets += '<div class="pgwrap">' + built.pages[i].outerHTML + numDiv + '</div>';
+        }
+        return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _gwXmlEsc(title || 'Document') + '</title>' +
+            '<style>' +
+            '@page{size:A4;margin:' + page.top + 'mm ' + page.right + 'mm ' + page.bottom + 'mm ' + page.left + 'mm;}' +
+            'html,body{margin:0;padding:0;background:#fff;}' +
+            NORMAL_PRINT_CSS + _pgNumCss(pn, wrapHMm) +
             '</style></head><body>' + sheets + '</body></html>';
     } finally {
         if (built.holder && built.holder.parentNode) built.holder.parentNode.removeChild(built.holder);
@@ -2009,11 +2163,15 @@ function _printPdfFromPreview(previewId, filename, btn, page, gwMode) {
 
     var baseName = (filename || 'Document').replace(/\.pdf$/i, '');
 
-    // ★ 公文模式：分页引擎装页 + 每页 GB 页码；失败则退回浏览器直接分页
+    // ★ 公文模式：分页引擎装页 + 每页页码；★ V8.5: 常规模式且选了页码（≠不显示）
+    //   同样走分页引擎逐页附页码；构建失败则退回浏览器直接分页
     var printDoc = null;
     if (gwMode) {
         try { printDoc = _gwPrintDocHtml(src, page, baseName); }
         catch (err) { console.warn('公文分页打印构建失败，改用浏览器直接分页:', err); }
+    } else if (previewId === 'word-preview' && WORD_PGNUM !== 'none') {
+        try { printDoc = _stdPrintDocHtml(src, page, baseName); }
+        catch (err) { console.warn('常规分页打印构建失败，改用浏览器直接分页:', err); }
     }
     if (!printDoc) {
         // 常规模式：预览分页虚线 / 内联分页 div → 打印真实分页，交给浏览器排版引擎
@@ -2040,8 +2198,9 @@ function _printPdfFromPreview(previewId, filename, btn, page, gwMode) {
             win.focus();
             win.print();   // 打印窗口打开：用户选择「另存为 PDF / Save as PDF」
             _pdfToast(gwMode
-                ? '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」。公文版式含 GB/T 9704 页码（单页居右、双页居左），导出后文字可选中、可复制。'
-                : '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」，保存后即为文字可选中、可复制的 PDF。');
+                ? '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」。公文版式导出后文字可选中、可复制，' + _pgNumDesc() + '。'
+                : '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」，保存后即为文字可选中、可复制的 PDF' +
+                  (previewId === 'word-preview' ? '，' + _pgNumDesc() + '。' : '。'));
             if (btn) { btn.disabled = false; btn.textContent = '📄 下载 PDF'; }
             cleanup();
         } catch (err) {
@@ -2131,6 +2290,30 @@ function setWordMode(m) {
         : '常规：黑色标题·正文 18px·默认行距';
     if (ta) ta.placeholder = WORD_MODE === 'gw' ? WORD_PH_GW : WORD_PH_NORMAL;
     try { localStorage.setItem(WORD_MODE_STORAGE_KEY, WORD_MODE); } catch (e) {}
+}
+
+// ─────────────────────────────────────────────
+// ★ V8.5-1: 页码位置（居中/居左/居右/公文标准/不显示），选择记忆在浏览器
+//   对普通文章页的 Word 与 PDF 同时生效；默认居中。
+// ─────────────────────────────────────────────
+var WORD_PGNUM_STORAGE_KEY = 'ai_converter_word_pgnum';
+var WORD_PGNUM = 'center';   // 'center' | 'left' | 'right' | 'gb' | 'none'
+var WORD_PGNUM_OPTS = ['center', 'left', 'right', 'gb', 'none'];
+function setWordPgNum(v) {
+    WORD_PGNUM = (WORD_PGNUM_OPTS.indexOf(v) !== -1) ? v : 'center';
+    var sel = document.getElementById('word-pgnum-select');
+    if (sel && sel.value !== WORD_PGNUM) sel.value = WORD_PGNUM;
+    try { localStorage.setItem(WORD_PGNUM_STORAGE_KEY, WORD_PGNUM); } catch (e) {}
+}
+// 页码位置描述（提示条/文案用）
+function _pgNumDesc() {
+    return {
+        center: '页码居中',
+        left: '页码居左',
+        right: '页码居右',
+        gb: 'GB/T 9704 页码（单页居右、双页居左）',
+        none: '无页码'
+    }[WORD_PGNUM] || '页码居中';
 }
 
 // ─────────────────────────────────────────────────────
@@ -2399,14 +2582,16 @@ function _gwDrawingXml(rid, wEmu, hEmu, idx) {
         '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
         '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
 }
-function _gwFooterXml(align) {
+function _gwFooterXml(align, pad) {
     var rpr = '<w:rPr><w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体" w:cs="宋体"/>' +
         '<w:color w:val="000000"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>';
-    var lead = align === 'left' ? '　' : '';   // 空一字
-    var tail = align === 'right' ? '　' : '';
+    // ★ V8.5: pad —— 仅「公文标准」时加空一字（GB/T 9704：单页码居右空一字、双页码居左空一字）
+    var lead = (pad && align === 'left') ? '　' : '';
+    var tail = (pad && align === 'right') ? '　' : '';
+    var a = (align === 'left' || align === 'right' || align === 'center') ? align : 'center';
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-        '<w:p><w:pPr><w:jc w:val="' + align + '"/></w:pPr>' +
+        '<w:p><w:pPr><w:jc w:val="' + a + '"/></w:pPr>' +
         '<w:r>' + rpr + '<w:t xml:space="preserve">' + lead + '—</w:t></w:r>' +
         '<w:r>' + rpr + '<w:fldChar w:fldCharType="begin"/></w:r>' +
         '<w:r>' + rpr + '<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
@@ -2414,14 +2599,19 @@ function _gwFooterXml(align) {
         '<w:r>' + rpr + '<w:t xml:space="preserve">—' + tail + '</w:t></w:r>' +
         '</w:p></w:ftr>';
 }
-var GW_SECTPR = '<w:sectPr>' +
-    '<w:footerReference w:type="default" r:id="rIdFtrOdd"/>' +
-    '<w:footerReference w:type="even" r:id="rIdFtrEven"/>' +
-    '<w:pgSz w:w="11906" w:h="16838"/>' +
-    '<w:pgMar w:top="' + DOCX_MARGINS_GW.top + '" w:right="' + DOCX_MARGINS_GW.right +
-    '" w:bottom="' + DOCX_MARGINS_GW.bottom + '" w:left="' + DOCX_MARGINS_GW.left +
-    '" w:header="720" w:footer="1587" w:gutter="0"/>' +
-    '</w:sectPr>';   // 公文版心与 DOCX_MARGINS_GW 同源；页脚 1587 twips ≈ 距版心下边缘 7mm
+// ★ V8.5: sectPr 按页码位置生成 —— none=无页脚引用；gb=奇偶双页脚；其余=单页脚
+function _gwSectPr(pn) {
+    var refs = '';
+    if (pn === 'gb') refs = '<w:footerReference w:type="default" r:id="rIdFtrOdd"/>' +
+                             '<w:footerReference w:type="even" r:id="rIdFtrEven"/>';
+    else if (pn !== 'none') refs = '<w:footerReference w:type="default" r:id="rIdFtrOdd"/>';
+    return '<w:sectPr>' + refs +
+        '<w:pgSz w:w="11906" w:h="16838"/>' +
+        '<w:pgMar w:top="' + DOCX_MARGINS_GW.top + '" w:right="' + DOCX_MARGINS_GW.right +
+        '" w:bottom="' + DOCX_MARGINS_GW.bottom + '" w:left="' + DOCX_MARGINS_GW.left +
+        '" w:header="720" w:footer="1587" w:gutter="0"/>' +
+        '</w:sectPr>';   // 公文版心与 DOCX_MARGINS_GW 同源；页脚 1587 twips ≈ 距版心下边缘 7mm
+}
 var GW_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     '<w:docDefaults><w:rPrDefault><w:rPr>' +
@@ -2433,27 +2623,31 @@ var GW_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '</w:docDefaults>' +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
     '</w:styles>';
-var GW_SETTINGS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-    '<w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/><w:evenAndOddHeaders/>' +
-    '</w:settings>';
+// ★ V8.5: evenAndOddHeaders 仅在「公文标准」页码时启用（否则奇偶页同页脚）
+function _gwSettings(pn) {
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        '<w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/>' +
+        (pn === 'gb' ? '<w:evenAndOddHeaders/>' : '') +
+        '</w:settings>';
+}
 var GW_ROOT_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
     '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
     '</Relationships>';
-function _gwDocRels(media) {
+function _gwDocRels(media, pn) {
     var r = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rIdFtrOdd" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
-        '<Relationship Id="rIdFtrEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>' +
-        '<Relationship Id="rIdSty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+    if (pn !== 'none') r += '<Relationship Id="rIdFtrOdd" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>';
+    if (pn === 'gb') r += '<Relationship Id="rIdFtrEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>';
+    r += '<Relationship Id="rIdSty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
         '<Relationship Id="rIdSet" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>';
     media.forEach(function (m, i) {
         if (m) r += '<Relationship Id="rIdImg' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image' + (i + 1) + '.' + m.ext + '"/>';
     });
     return r + '</Relationships>';
 }
-function _gwContentTypes(media) {
+function _gwContentTypes(media, pn) {
     var exts = {};
     media.forEach(function (m) { if (m) exts[m.ext] = true; });
     var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -2465,13 +2659,12 @@ function _gwContentTypes(media) {
     if (exts.jpeg) ct += '<Default Extension="jpeg" ContentType="image/jpeg"/>';
     if (exts.gif) ct += '<Default Extension="gif" ContentType="image/gif"/>';
     if (exts.bmp) ct += '<Default Extension="bmp" ContentType="image/bmp"/>';
-    return ct +
-        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+    ct += '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
-        '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' +
-        '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
-        '<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
-        '</Types>';
+        '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>';
+    if (pn !== 'none') ct += '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>';
+    if (pn === 'gb') ct += '<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>';
+    return ct + '</Types>';
 }
 // 主函数：marked 生成的 HTML → 解析 DOM → 逐块转 OOXML → 打包 docx
 async function downloadGwDocx(bodyHtml, filename) {
@@ -2506,21 +2699,28 @@ async function downloadGwDocx(bodyHtml, filename) {
             }
         }
 
+        // ★ V8.5: 页码位置按选择生成 —— gb=公文标准（奇右偶左空一字+奇偶开关），
+        //   center/left/right=单一页脚按所选对齐，none=不写页脚
+        var pn = WORD_PGNUM;
         var docXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
             '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
             'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
-            '<w:body>' + out.join('') + GW_SECTPR + '</w:body></w:document>';
+            '<w:body>' + out.join('') + _gwSectPr(pn) + '</w:body></w:document>';
 
         var zip = new JSZip();
-        zip.file('[Content_Types].xml', _gwContentTypes(media));
+        zip.file('[Content_Types].xml', _gwContentTypes(media, pn));
         zip.folder('_rels').file('.rels', GW_ROOT_RELS);
         zip.file('word/document.xml', docXml);
         zip.file('word/styles.xml', GW_STYLES);
-        zip.file('word/settings.xml', GW_SETTINGS);
-        zip.file('word/footer1.xml', _gwFooterXml('right'));   // 单页码 居右空一字
-        zip.file('word/footer2.xml', _gwFooterXml('left'));   // 双页码 居左空一字
-        zip.folder('word/_rels').file('document.xml.rels', _gwDocRels(media));
+        zip.file('word/settings.xml', _gwSettings(pn));
+        if (pn === 'gb') {
+            zip.file('word/footer1.xml', _gwFooterXml('right', true));   // 单页码 居右空一字
+            zip.file('word/footer2.xml', _gwFooterXml('left', true));   // 双页码 居左空一字
+        } else if (pn !== 'none') {
+            zip.file('word/footer1.xml', _gwFooterXml(pn, false));       // 按所选位置对齐
+        }
+        zip.folder('word/_rels').file('document.xml.rels', _gwDocRels(media, pn));
         for (var k = 0; k < media.length; k++) {
             if (media[k]) zip.file('word/media/image' + (k + 1) + '.' + media[k].ext, media[k].b64, { base64: true });
         }
@@ -2559,7 +2759,9 @@ function downloadWord() {
     }
     downloadDocx(
         cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))),
-        filename
+        filename,
+        null, null,
+        WORD_PGNUM   // ★ V8.5: 仅普通文章页的常规版式按页码选择器生成页脚
     );
 }
 
@@ -2581,7 +2783,7 @@ async function downloadExcel() {
         var input = document.getElementById('excel-input').value;
         var engName = (extractEnglishFilename(input) || 'AI_Complete_Table').substring(0, 80);
         var workbook = new ExcelJS.Workbook();
-        workbook.creator = 'AI 全能转换神器 V8.4'; workbook.created = new Date();
+        workbook.creator = 'AI 全能转换神器 V8.5'; workbook.created = new Date();
         var fixedSheetNames = ['语块', '单词'], usedSheetNames = {};
         Array.from(tables).forEach(function (table, i) {
             var parsed = tableToArray(table);
@@ -3153,6 +3355,10 @@ document.addEventListener('DOMContentLoaded', function () {
         var savedMode = localStorage.getItem(WORD_MODE_STORAGE_KEY);
         setWordMode(savedMode === 'normal' ? 'normal' : 'gw');
     } catch (e) { setWordMode('gw'); }
+
+    // ★ V8.5: 恢复上次选择的页码位置（默认居中）
+    try { setWordPgNum(localStorage.getItem(WORD_PGNUM_STORAGE_KEY) || 'center'); }
+    catch (e) { setWordPgNum('center'); }
 
     // ★ FIX 3: 初始化指令合成的两个默认插入段（★ V8.1: skipScroll，初始化不滚动）
     addComposeBlock(true);
