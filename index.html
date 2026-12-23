@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>AI 全能转换神器 V8.8</title>
+    <title>AI 全能转换神器 V8.9</title>
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -308,7 +308,7 @@
     <button class="tab-btn" onclick="switchTab('html', this)">🌐 HTML 代码转 Word</button>
     <button class="tab-btn" onclick="switchTab('voiceover', this)">🎙️ 文本切割</button>
     <button class="tab-btn" onclick="switchTab('compose', this)">🧩 指令合成</button>
-    <span class="version-badge">V8.8</span>
+    <span class="version-badge">V8.9</span>
 </div>
 
 <!-- 1. 普通 Word -->
@@ -527,6 +527,28 @@
 <script>
 'use strict';
 
+// ══════════════════════════════════════════════════════
+// ★ V8.9 更新说明（相对 V8.8：一轮外部复查的收尾采纳，共 4 项，全部采纳）
+// 【围栏判定】_translateMathCore 与 _fixCjkEmphasis 两处字符级扫描器同步
+//   V8.8 已在 _applyOutsideFences/_smartQuotes 落地的围栏规则：①开围栏须
+//   行首（≤3 空格缩进，CommonMark）—— 行中 ```inline``` 不再被当开围栏
+//   （找不到闭合行时整篇剩余文本的公式转换与加粗修复全部被跳过）；
+//   ②反引号围栏的 info string 不含反引号（_fenceLooksOpen，按「本行自
+//   围栏起到行尾」判定，不能传到文末否则围栏体内含 ` 的真围栏被误否决）
+//   —— 行首 ```inline``` 也不再误判为围栏锁到文末。
+// 【行内代码】新增共享 _readInlineCodeEnd（任意长度反引号 run、闭合 run
+//   等长，CommonMark），替换 _translateMathCore/_fixCjkEmphasis 两处仅
+//   识别 1~2 个反引号的旧分支 —— ```inline``` 不再「吃 2 闭 2 残留 1 个
+//   孤立 `」、该孤立 ` 不再被当未闭合行内代码吞掉整篇剩余文本；
+//   _smartQuotesLine 的行内代码闭合长度同步收紧为等长（rlen === run）。
+// 【围栏扫描】_fixCjkEmphasis 普通段的 ~~~ 搜索改为「下一个位于行首的
+//   ~~~」—— i 停在「好开心~~~~」的波浪线 run 内时旧版 indexOf 返回 i
+//   自身（f2 > i 不成立）、next 跳到文末，下一行真正的 ~~~ 围栏漏识别、
+//   围栏体内 **加粗。** 被误改写为字面 <strong> 标签。
+// 【文件名】extractEnglishFilename 的 frontmatter title 匹配去掉前导缩进
+//   （子键 meta:\n  title: Sub 不再抢顶层 title:），剥引号补上弯引号 ——
+//   downloadWord 先跑 _smartQuotes，title: "My Report" 的直引号已转成
+//   弯引号，旧正则只剥直引号导致导出文件名带弯引号。
 // ══════════════════════════════════════════════════════
 // ★ V8.8 更新说明（相对 V8.7：一轮外部复查的采纳与修复，共 11 项，全部采纳）
 // 【新回归修复】复制按钮恢复定时器挂到按钮自身（btn._copiedTimer）——
@@ -1173,7 +1195,18 @@ function _translateMathCore(text) {
         //   ②~ 围栏须在行首 —— 停止正则新增 ~ 后，中文拉长波浪线（好开心~~~~）
         //   不再被误当代码围栏
         var fenceM = text.substring(i).match(/^(`{3,}|~{3,})/);
-        if (fenceM && fenceM[1].charAt(0) === '~' && i > 0 && text.charAt(i - 1) !== '\n') fenceM = null;
+        // ★ V8.9: 围栏判定与 _applyOutsideFences/_smartQuotes 同步 —— ①行首
+        //   （≤3 空格缩进；旧版 `` ` `` 围栏不查行首，行中 ```inline``` 被当
+        //   开围栏后找不到闭合行、整篇剩余文本的公式转换全被跳过）；②反引号
+        //   围栏 info string 不含反引号（传「本行自围栏起到行尾」，传到文末
+        //   会把围栏体内含 ` 行内代码的真围栏误否决）。否决后落入下方行内
+        //   代码分支按 run 精确闭合，不再吞掉整篇剩余文本
+        if (fenceM && !_atLineStart(text, i)) fenceM = null;
+        if (fenceM && fenceM[1].charAt(0) === '`') {
+            var lineEnd = text.indexOf('\n', i);
+            if (lineEnd === -1) lineEnd = n;
+            if (!_fenceLooksOpen(text.substring(i, lineEnd), fenceM)) fenceM = null;
+        }
         if (fenceM) {
             var fence = fenceM[1];
             var fc = _fenceClosePos(text, i, fence);
@@ -1217,16 +1250,12 @@ function _translateMathCore(text) {
             }
         }
 
-        // ── 行内代码 `...` / ``...``（原样保留，公式转换不碰代码）
+        // ── 行内代码（任意长度反引号 run，原样保留，公式转换不碰代码）
+        // ★ V8.9: 改用 _readInlineCodeEnd —— 旧版只识别 1~2 个反引号，3+ run
+        //   的行内代码（```inline```）会残留孤立 ` 吞掉整篇剩余文本
         if (c === '`') {
-            if (text.substr(i, 2) === '``') {
-                var closeDq = text.indexOf('``', i + 2);
-                var endDq = closeDq === -1 ? n : closeDq + 2;
-                out.push(text.substring(i, endDq)); i = endDq; continue;
-            }
-            var closeQ = text.indexOf('`', i + 1);
-            var endQ = closeQ === -1 ? n : closeQ + 1;
-            out.push(text.substring(i, endQ)); i = endQ; continue;
+            var endIc = _readInlineCodeEnd(text, i);
+            out.push(text.substring(i, endIc)); i = endIc; continue;
         }
 
         // ── 行内公式 $...$（在段落内寻找配对 $；疑似货币/正文则原样保留）
@@ -1295,6 +1324,33 @@ function _fenceLooksOpen(t, f) {
 function _fenceLooksClose(t, f, mark) {
     if (!f || f[1].charAt(0) !== mark.charAt(0) || f[1].length < mark.length) return false;
     return t.slice(f[1].length).trim() === '';
+}
+// ★ V8.9: 围栏行首判定（CommonMark：行首或 ≤3 空格缩进；4+ 空格为缩进代码块）。
+//   供 _translateMathCore/_fixCjkEmphasis 两处字符级扫描器使用
+function _atLineStart(text, i) {
+    var j = i;
+    while (j > 0 && text.charAt(j - 1) === ' ') j--;
+    return (j === 0 || text.charAt(j - 1) === '\n') && (i - j) <= 3;
+}
+// ★ V8.9: 任意长度反引号 run 的行内代码闭合扫描（CommonMark：闭合 run 须与
+//   开 run 等长）—— 旧版两处行内代码分支只识别 1~2 个反引号，```inline```
+//   会「吃前 2 个、在闭合前 2 个处结束」，残留 1 个孤立 ` 被当未闭合行内
+//   代码吞掉整篇剩余文本。返回闭合 run 结束位置；未找到返回 n
+//   （与旧版未闭合吞到文末的行为一致，兼容 V8.0 防死循环设计）
+function _readInlineCodeEnd(text, i) {
+    var n = text.length, run = 1;
+    while (i + run < n && text.charAt(i + run) === '`') run++;
+    var j = i + run;
+    while (j < n) {
+        if (text.charAt(j) === '`') {
+            var rlen = 1;
+            while (j + rlen < n && text.charAt(j + rlen) === '`') rlen++;
+            if (rlen === run) return j + rlen;
+            j += rlen; continue;
+        }
+        j++;
+    }
+    return n;
 }
 function _applyOutsideFences(text, fn) {
     if (text == null) return text;
@@ -1398,24 +1454,38 @@ function _fixCjkEmphasis(text) {
         //   ③普通段 next 计算加 >i 防御（配合②否决围栏后 i 可能停在 ~ 上，
         //   indexOf 可返回 i 自身，若不加约束将空段+原地踏步 → 死循环）
         var fenceM2 = text.substring(i).match(/^(`{3,}|~{3,})/);
-        if (fenceM2 && fenceM2[1].charAt(0) === '~' && i > 0 && text.charAt(i - 1) !== '\n') fenceM2 = null;
+        // ★ V8.9: 围栏判定与公式引擎同步（行首 + info string 无反引号）——
+        //   行中 ```inline``` 不再被当开围栏吞掉后续全部加粗修复
+        if (fenceM2 && !_atLineStart(text, i)) fenceM2 = null;
+        if (fenceM2 && fenceM2[1].charAt(0) === '`') {
+            var lineEnd2 = text.indexOf('\n', i);
+            if (lineEnd2 === -1) lineEnd2 = n;
+            if (!_fenceLooksOpen(text.substring(i, lineEnd2), fenceM2)) fenceM2 = null;
+        }
         if (fenceM2) {
             var fence = fenceM2[1];
             var fc2 = _fenceClosePos(text, i, fence);
             var endIdx = fc2 ? fc2.end : n;
             out.push(text.substring(i, endIdx)); i = endIdx; continue;
         }
-        // 行内代码 `...` / ``...`` —— 原样跳过
+        // 行内代码（任意长度反引号 run）—— 原样跳过
+        // ★ V8.9: _readInlineCodeEnd —— 与公式引擎同步，3+ run 不再残留孤立 `
         if (text.charAt(i) === '`') {
-            var marker = text.substr(i, 2) === '``' ? '``' : '`';
-            var closeQ = text.indexOf(marker, i + marker.length);
-            var endQ = closeQ === -1 ? n : closeQ + marker.length;
-            out.push(text.substring(i, endQ)); i = endQ; continue;
+            var endQ2 = _readInlineCodeEnd(text, i);
+            out.push(text.substring(i, endQ2)); i = endQ2; continue;
         }
         // 普通文本段：处理到下一个围栏 / 反引号为止
         var next = n;
         var f1 = text.indexOf('```', i); if (f1 > i && f1 < next) next = f1;
-        var f2 = text.indexOf('~~~', i); if (f2 > i && f2 < next) next = f2;
+        // ★ V8.9: ~~~ 搜索改为「下一个位于行首的 ~~~」—— 旧版 indexOf 可返回
+        //   i 自身（i 停在 ~~~~ 波浪线 run 内时 f2 === i，f2 > i 不成立），
+        //   next 直接跳到文末 n，漏过下一行真正的 ~~~ 围栏（围栏体内 **加粗。**
+        //   被误改写为字面标签）
+        var p2 = i + 1, f2;
+        while ((f2 = text.indexOf('~~~', p2)) !== -1) {
+            if (_atLineStart(text, f2)) { if (f2 < next) next = f2; break; }
+            p2 = f2 + 1;
+        }
         var f3 = text.indexOf('`', i);   if (f3 > i && f3 < next) next = f3;
         if (next <= i) next = i + 1;   // 双保险：任何情况下 i 都前进（与公式引擎同款防御）
         out.push(_fixCjkEmphasisSegment(text.substring(i, next)));
@@ -1443,8 +1513,12 @@ function extractEnglishFilename(text) {
         });
         if (allYaml) {
             fmLines.forEach(function (l) {
-                var tm = l.match(/^[ \t]*title[ \t]*:[ \t]*(.+?)[ \t]*$/);
-                if (tm && fmTitle === null) fmTitle = tm[1].replace(/^["']|["']$/g, '');
+                // ★ V8.9: ①不再允许前导缩进 —— meta:\n  title: Sub 的子键不再抢
+                //   顶层 title:；②剥引号补上弯引号 —— downloadWord 先跑
+                //   _smartQuotes，title: "My Report" 已变 title: “My Report”，
+                //   旧正则只剥直引号导致导出文件名带弯引号
+                var tm = l.match(/^title[ \t]*:[ \t]*(.+?)[ \t]*$/);
+                if (tm && fmTitle === null) fmTitle = tm[1].replace(/^["'\u201C\u2018]|["'\u201D\u2019]$/g, '');
             });
             text = text.substring(fm[0].length);
         }
@@ -2839,7 +2913,8 @@ function _smartQuotesLine(line, openIn) {
             while (j < n) {
                 if (line.charAt(j) === '`') {
                     var rlen = 1; while (line.charAt(j + rlen) === '`') rlen++;
-                    if (rlen >= run) { found = j; foundLen = rlen; break; }
+                    // ★ V8.9: 闭合 run 须与开 run 等长（CommonMark）—— `a `` b` 不再提前闭合
+                    if (rlen === run) { found = j; foundLen = rlen; break; }
                     j += rlen; continue;
                 }
                 j++;
@@ -3436,7 +3511,7 @@ async function downloadExcel() {
         var input = document.getElementById('excel-input').value;
         var engName = (extractEnglishFilename(input) || 'AI_Complete_Table').substring(0, 80);
         var workbook = new ExcelJS.Workbook();
-        workbook.creator = 'AI 全能转换神器 V8.8'; workbook.created = new Date();
+        workbook.creator = 'AI 全能转换神器 V8.9'; workbook.created = new Date();
         var fixedSheetNames = ['语块', '单词'], usedSheetNames = {};
         Array.from(tables).forEach(function (table, i) {
             var parsed = tableToArray(table);
