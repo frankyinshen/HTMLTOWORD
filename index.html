@@ -2,15 +2,16 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>AI 全能转换神器 V8.5</title>
+    <title>AI 全能转换神器 V8.8</title>
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
     <!-- ★ V8.4: PDF 改为浏览器打印引擎导出（真文字、可选中可复制）；
-         html2canvas + jsPDF 仅保留作打印异常时的兜底（图片版） -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+         html2canvas + jsPDF 仅保留作打印异常时的兜底（图片版）。
+         ★ V8.6: 兜底库改 defer —— 不再阻塞首屏渲染（打印主导出不依赖它们） -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 
     <style>
         * { box-sizing: border-box; }
@@ -43,6 +44,7 @@
             flex: 1; display: flex; flex-direction: column;
             background: white; padding: 20px; border-radius: 8px;
             box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            min-width: 0; min-height: 0;   /* ★ V8.6: 超宽表格/代码块不再撑破左右 50/50 等分布局 */
         }
         .controls { margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
         button.action-btn {
@@ -194,7 +196,7 @@
             height: auto; min-height: 80vh;
         }
         .compose-top-row {
-            display: flex; gap: 20px; align-items: flex-start;
+            display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap;   /* ★ V8.6: 窄屏不再挤压 */
         }
         .compose-left {
             flex: 1; display: flex; flex-direction: column; gap: 0;
@@ -306,7 +308,7 @@
     <button class="tab-btn" onclick="switchTab('html', this)">🌐 HTML 代码转 Word</button>
     <button class="tab-btn" onclick="switchTab('voiceover', this)">🎙️ 文本切割</button>
     <button class="tab-btn" onclick="switchTab('compose', this)">🧩 指令合成</button>
-    <span class="version-badge">V8.5</span>
+    <span class="version-badge">V8.8</span>
 </div>
 
 <!-- 1. 普通 Word -->
@@ -322,7 +324,7 @@
             <!-- ★ V8.5: 页码位置选择（Word 与 PDF 同时生效，选择记忆在浏览器） -->
             <label class="pgnum-label" for="word-pgnum-select">页码
                 <select id="word-pgnum-select" class="pgnum-select" onchange="setWordPgNum(this.value)"
-                    title="页码在页底的位置：对「下载 Word」和「下载 PDF」同时生效；选「不显示」则 Word/PDF 均无页码（常规 PDF 恢复浏览器自动分页）">
+                    title="页码在页底的位置：对「下载 Word」和「下载 PDF」同时生效。「公文标准」= 单页码居右、双页码居左（公文样式输出 — N — 带一字线，常规样式输出纯数字 N）；选「不显示」则 Word/PDF 均无页码（常规 PDF 恢复浏览器自动分页）">
                     <option value="center">居中</option>
                     <option value="left">居左</option>
                     <option value="right">居右</option>
@@ -526,6 +528,100 @@
 'use strict';
 
 // ══════════════════════════════════════════════════════
+// ★ V8.8 更新说明（相对 V8.7：一轮外部复查的采纳与修复，共 11 项，全部采纳）
+// 【新回归修复】复制按钮恢复定时器挂到按钮自身（btn._copiedTimer）——
+//   旧版全局 _showCopiedTimer 在 2 秒内连点另一段的复制按钮时清掉前一
+//   个按钮的恢复定时器，前一按钮永久卡在「✅ 已复制！」；失败分支同步修复。
+// 【frontmatter】多行校验从「仅首行」扩为「体内所有非空行均须为 YAML 行」
+//   （key:/列表项/注释/2+ 缩进续行）—— 形如 ---\nNote: 第一页正文…\n第二句\n---
+//   的分页写法不再因首行碰巧带冒号而整块静默删除（整页内容丢失）。
+// 【引号转换】_sqTagRe 收紧为语法合法的标签（闭合标签不带属性；开标签
+//   属性须为「属性名=成对引号值/无引号 token」）——「x<y 且他说 "你好"，
+//   而 a>b」中间的正文不再被 [^>"'] 当属性吞掉（引号转换整行失效）。
+// 【代码围栏】①闭合搜索改 _fenceClosePos（行首完整 run ≥ 开围栏长度、
+//   行尾仅空白）：4 反引号围栏用 5 反引号闭合不再残留孤立 ` 被当未闭合
+//   行内代码吞掉整篇剩余文本（公式/加粗修复全失效）；②公式引擎停止正则
+//   新增 ~：~~~ 代码块内容（含 10^2、\alpha）不再被当成普通文本转换；
+//   ③~ 围栏须行首 —— 中文拉长波浪线（好开心~~~~）不再被误当代码围栏
+//   （并给 _fixCjkEmphasis 普通段扫描加 >i 前进防御防死循环）；④行首
+//   行内代码（```inline``` 后跟正文）不再误判为围栏锁到文末 —— 反引号
+//   围栏的 info string 不含反引号、闭合围栏行后仅允许空白（CommonMark），
+//   _applyOutsideFences/_smartQuotes 两处同步。
+// 【打印 CSS】_buildPrintHtml 的基础样式以 :where(.pdf-root) 低特异性注入
+//   —— 源 HTML 的裸标签规则（p{font-size:10pt}、th{background:#003366}）
+//   不再被 .pdf-root p (0,1,1) 特异性压制，默认样式与源文档样式正常叠加；
+//   extraCss 挪到打印控制规则之后（源 CSS 少写 } 不再吞掉分页控制规则）。
+//   自研分页链路（公文/常规带页码）保持高特异性原版，测量与打印一致。
+// 【安全】style 过滤检测前剥离 CSS 注释 —— position:/*x*/fixed 不再绕过。
+// 【其他】①extractEnglishFilename 先剥 frontmatter，合法 frontmatter 的
+//   title: 值可直接作文件名候选；②loadTemplate 旧格式分支补清旧合成结果；
+//   ③_gwPrintDocHtml 注释数值同步（wrapHMm=234.5mm）。
+// ══════════════════════════════════════════════════════
+// ★ V8.7 更新说明（相对 V8.6：一轮外部交叉审查的采纳与修复，共 17 项）
+// 【分页引擎回归修复】①_pdfSplitAtBottom 登记行内图片/画布后仍用
+//   setEnd(img,1) 测量 → IndexSizeError 被吞成 Infinity，<p>文字<img></p>
+//   明明放得下也被拆页；改用 setStartBefore/setEndAfter 按元素边界测量；
+//   ②拆点退到块首偏移 0 时 rest 等于原块 → 死循环，加防护整块挪页；
+//   ③标题已是页首首个元素/后跟强制分页符时不再提前换页（不再多出
+//   空白页或标题独占一页）。
+// 【公式/文本】①路径保护正则不再误伤 http://、https://（含网址的段落
+//   裸公式恢复转换）；②$5-$10（无空格）与 $5 – $10（en-dash）不再被
+//   当公式吞 $；③围栏按实际反引号长度匹配（4 反引号围栏内的 ``` 不再
+//   提前结束保护，_translateMathCore/_fixCjkEmphasis/_smartQuotes/
+//   _applyOutsideFences 四处同步）。
+// 【引号转换】x<y 一类数学不等式不再被误当 HTML 标签而吞掉整行引号
+//   转换 —— 标签保护改为「完整闭合的合法标签/注释」严格匹配。
+// 【公文 Word】<li><p>段1</p>\n<p>段2</p> 之间的纯换行节点不再生成
+//   空白段落（Word 里不再多出一行空行）；图片 blob type 带参数
+//   （image/png;charset=…）不再误走 canvas 重编码；图片解码失败路径
+//   同步释放 objectURL（不再泄漏）。
+// 【打印/PDF】①HTML 转 PDF 时基础打印样式始终注入，源样式追加在后
+//   （旧版只要源文档带一条 <style> 就把 p/h1-h6/table/pre 基础样式
+//   整体丢掉）；②body 边距加 !important 防源样式覆盖；③onload 先绑定
+//   再写入打印文档；④公文打印底边距 28→25mm（正文与页码间隙约 5mm，
+//   更接近 GB/T 9704「下空一行」），并在提示中建议取消勾选「页眉和页脚」。
+// 【安全/拆段】①URL 过滤仅协议判定压缩空白，合法 URL 中间空格保留；
+//   ②data:image MIME 加 ;,/结尾边界；③style 过滤 position:fixed（粘贴
+//   片段不再能遮盖界面）；④嵌套尾部分页符拆完不再产出纯空白页/段；
+//   ⑤YAML frontmatter 支持多行（真实 title/author/date 头不再被拆成
+//   两处分页符）；⑥超长纯换行 token 不再产出空切割段。
+// 【交互】复制按钮快速连点不再提前恢复文字；加载模板后清空旧合成结果。
+// ══════════════════════════════════════════════════════
+// ★ V8.6 更新说明（相对 V8.5 的安全加固 + 缺陷修复清单，共 20+ 项）
+// 【安全】sanitizePreviewHtml 由正则过滤重写为 DOMParser + 标签/属性白名单：
+//   <img/onerror=...>（无空白分隔）、java&#x73;cript:（实体变体）、<scr<script>ipt>
+//   （嵌套拆分）等绕过手法全部失效；普通文本中的 on...= 英文不再被误删；
+//   href/src 仅放行 http(s)/mailto/tel/相对地址/安全 data:image（排除 svg+xml）。
+// 【加粗修复】_fixCjkEmphasis 改为「奇开偶闭」按位配对：**甲**、**乙**并重
+//   这类多对连写不再被跨对误配成乱码；V8.2 的中文标点闭合失效修复保持不变。
+// 【引号修复】_smartQuotes 跳过 HTML 标签、行内代码（含 `` ``）与 Markdown
+//   链接标题：自带分页符 div 的 style 属性不再被改坏（分页符失效根因）；
+//   引号跨行按段落连续配对（空行重置），不再每行都从左引号起头。
+// 【公文 Word】①嵌套容器中的图片不再重复输出；②webp/svg 等图片自动经
+//   离屏 canvas 转 PNG 后嵌入（不再产出打不开的 docx）；③大标题行距改
+//   固定值 33 磅（二号字不再被 28.8 磅行距切头切脚）；④列表项多段落不再
+//   粘连成一段；⑤标题数字/英文用 Times New Roman；⑥有序列表支持 start 续号。
+// 【公文 PDF】页码条移出版心：打印底边距 35→28mm，正文装填 225mm（每面
+//   满 22 行），页码贴 wrap 底部、位于版心下边缘之下（对齐 GB/T 9704）。
+// 【分页引擎】①续页段落不再重复首行缩进；②续页列表项不再重复项目符号；
+//   ③仅两端对齐段落才拉伸截断行（常规左对齐不再被强行拉满）；④行内图片
+//   纳入行测量（不再被 overflow 裁掉）；⑤标题孤行保护（约 2 行 keep-with-next）；
+//   ⑥切点避开 UTF-16 代理对（emoji/生僻字不再劈成乱码）；⑦ol 支持 start。
+// 【PDF 打印】①等待图片的定时器泄漏修复（多图时第 1 张完成不再误清超时）；
+//   ②打印 iframe 改为 afterprint 后销毁（长时兜底），Firefox/Safari 不再
+//   因 400ms 提前移除得到空白打印；③HTML 代码页导出 PDF 保留源文档样式。
+// 【公式引擎】①Windows 路径（C:\in\sin.txt）不再被误转符号；②未知命令的
+//   花括号正文保留（\textcolor{red}{X} 不再整段消失）；③$5 - $10 货币
+//   区间不再被当公式吞掉 $。
+// 【Word 通用】①按分页符拆段改在 DOM 层进行（<hr> 在 <div> 内不再产出
+//   不闭合片段）；②body margin:0 !important（源样式不再叠加页边距）。
+// 【Excel/切割】①Sheet 名去重（大小写不敏感/31 字符上限/去引号）；②音标列
+//   富文本不再丢失 Lucida Sans Unicode 字体；③断句不再劈开 3.14/Dr. Smith/
+//   e.g.；④超长单句按逗号/空格二次切分，状态条显示「已超上限」。
+// 【交互】execCommand 复制检查返回值（失败不再提示成功）；状态条定时器
+//   竞争修复；localStorage 保存失败给出提示；marked 初始化提前到
+//   DOMContentLoaded（不再等全部 CDN）。
+// ══════════════════════════════════════════════════════
 // ★ V8.5 更新说明（相对 V8.4 的一项改动 —— 其余逻辑均未改动）
 // 1.【页码位置可选】普通文章页新增「页码」下拉：居中（默认）/ 居左 /
 //    居右 / 公文标准（单页码居右空一字、双页码居左空一字）/ 不显示，
@@ -631,9 +727,8 @@
 // 库状态检测
 // ══════════════════════════════════════════════════════
 window.addEventListener('load', function () {
-    if (typeof marked !== 'undefined') { marked.use({ breaks: true, gfm: true }); }
-    else { alert('Marked.js 加载失败，请刷新页面。'); }
-
+    // ★ V8.6: marked 配置移至 DOMContentLoaded（见文件底部）—— 不再等待全部 CDN；
+    //   渲染函数经 _markedParse 防御未就绪情形
     var docxOk  = typeof htmlDocx !== 'undefined';
     var excelOk = typeof ExcelJS  !== 'undefined';
     var zipOk   = typeof JSZip    !== 'undefined';
@@ -643,6 +738,14 @@ window.addEventListener('load', function () {
     var xs = document.getElementById('xlsx-lib-status');
     if (xs) { xs.textContent = excelOk ? ('✅ ExcelJS' + (zipOk ? '+JSZip' : '') + ' 就绪') : '⚠️ ExcelJS 加载失败'; xs.className = 'lib-status ' + (excelOk ? 'lib-ok' : 'lib-err'); }
 });
+
+// ★ V8.6: marked 未加载完成时渲染函数的兜底（不再直接抛错）
+function _markedParse(text) {
+    if (typeof marked === 'undefined') {
+        return '<p style="color:#d83b01">⚠️ Markdown 解析库（marked.js）尚未加载完成，请稍候重试或刷新页面。</p>';
+    }
+    return marked.parse(text);
+}
 
 // ══════════════════════════════════════════════════════
 // 通用工具
@@ -764,12 +867,13 @@ var GROUP_CMDS = [
     'dfrac', 'tfrac', 'frac', 'sqrt', 'overset', 'underset', 'substack', 'binom',
     'textbf', 'boldsymbol', 'bm', 'text', 'mathrm', 'mathbb', 'mathcal', 'mathfrak',
     'mathsf', 'texttt', 'textit', 'textnormal', 'textrm', 'mbox', 'operatorname',
-    'mathbf', 'mathit', 'mathscr', 'mathnormal', 'mathtt',
+    'mathbf', 'mathit', 'mathscr', 'mathnormal', 'mathtt', 'textcolor',
     'overline', 'underline', 'hat', 'bar', 'tilde', 'vec', 'overrightarrow',
     'widehat', 'widetilde', 'overbrace', 'underbrace', 'boxed'
 ];
 // ★ V8.0: substack 是单参数命令，从这里移除；binom 是双参数命令，加入
-var TWO_ARG_CMDS = { 'frac': 1, 'dfrac': 1, 'tfrac': 1, 'overset': 1, 'underset': 1, 'binom': 1 };
+// ★ V8.6: textcolor{颜色}{正文} 双参数 —— 正文保留、颜色参数丢弃（此前落入未知命令兜底会被整段删除）
+var TWO_ARG_CMDS = { 'frac': 1, 'dfrac': 1, 'tfrac': 1, 'overset': 1, 'underset': 1, 'binom': 1, 'textcolor': 1 };
 
 // ---------- 上下标 Unicode 映射 ----------
 var SUPER_MAP = {
@@ -862,6 +966,8 @@ function _looksLikeMath(c) {
     c = String(c);
     if (/[\\^_{}=<>]/.test(c)) return true;                                  // LaTeX 命令或运算结构（含汉字也是公式，如 $\text{米}$）
     if (/[\u4e00-\u9fa5\u3000-\u303F\uFF00-\uFFEF]/.test(c)) return false;   // 汉字/全角标点且无命令 → 正文或货币
+    if (/\s/.test(c) && /^[\d\s.,\-–—]+$/.test(c)) return false;         // ★ V8.6/V8.7: $5 - $10、$5 – $10 货币区间不再被当公式
+    if (/^[\d.,\-–—]+$/.test(c) && /[\-–—]$/.test(c)) return false; // ★ V8.7: $5-$10（无空格）末尾悬空减号非公式
     if (/[a-zA-Z]{2,}\s/.test(c) && /(\s[a-zA-Z]{2,}|\s\d|[a-zA-Z]\s[a-zA-Z])/.test(c)) return false; // 英文短语
     return true;
 }
@@ -916,8 +1022,8 @@ function _applyGroupCommands(s, depth) {
             } else if (cmd === 'binom') {
                 // ★ V8.0: 二项式系数 → C(n, k) 组合数记法
                 replacement = 'C(' + _convertMathInner(g1.content, depth + 1) + ', ' + _convertMathInner(g2.content, depth + 1) + ')';
-            } else if (cmd === 'overset' || cmd === 'underset') {
-                replacement = _convertMathInner(g2.content, depth + 1);
+            } else if (cmd === 'overset' || cmd === 'underset' || cmd === 'textcolor') {
+                replacement = _convertMathInner(g2.content, depth + 1);   // ★ V8.6: textcolor 取第二参数（正文）
             } else {
                 // substack（单参数，堆叠内容单行化）、mathbf、text 等内容型命令 → 递归转换参数内容
                 replacement = _convertMathInner(g1.content, depth + 1);
@@ -994,8 +1100,13 @@ function _convertMathInner(s, depth) {
     });
     // 7) 间距命令 \, \; \: \! 和 "\ "
     s = s.replace(/\\[,;:!]/g, ' ').replace(/\\ /g, ' ');
-    // 8) 未知命令兜底移除（连同它的花括号参数一并移除，如 \mathchoice{a}{b}{c}{d}）
-    s = s.replace(/\\[a-zA-Z]+\s*(\{[^{}]*\})*/g, '');
+    // 8) 未知命令兜底：删命令名、保留花括号参数正文（★ V8.6: \mathchoice{a}{b}{c}{d} → abcd；
+    //    \textcolor{red}{关键} 已由命令表处理为「关键」，不再整段消失）
+    s = s.replace(/\\[a-zA-Z]+(?:\s*\{[^{}]*\})*/g, function (mm) {
+        var body = '', gRe = /\{([^{}]*)\}/g, gm;
+        while ((gm = gRe.exec(mm)) !== null) body += gm[1];
+        return body;
+    });
     // 9) 上下标
     s = _convertScripts(s);
     // 10) 压缩多余空格（不动换行）
@@ -1023,6 +1134,12 @@ function _convertInlineMath(src) {
 // ---------- 普通文本段的全局公式命令处理（代码/公式段之外） ----------
 function _globalTextMathPass(s) {
     if (!s) return s;
+    // ★ V8.6: 文本段含 Windows 路径（C:\temp\in\sin.txt、D:\left\data、\\server）时整段跳过 ——
+    //   \in、\left 等序列是路径分隔符而非 LaTeX 命令，此前会被替换成 ∈ 或被删除
+    // ★ V8.7: 修复回归 —— 旧正则 [A-Za-z]:[\\/] 把 http://、https:// 里的 p:/、s:/ 也
+    //   当成盘符路径，含任意网址的整段文本裸公式（\alpha、10^2 等）全部失效；
+    //   现仅匹配反斜杠盘符（C:\）与 UNC 路径（\\server），网址不再误伤
+    if (/[A-Za-z]:\\|\\\\/.test(s)) return s;
     s = s.replace(_getMathCmdRe(), function (mm, cmd) {
         return MATH_SYMBOL_MAP[cmd] !== undefined ? MATH_SYMBOL_MAP[cmd] : '';
     });
@@ -1050,11 +1167,18 @@ function _translateMathCore(text) {
         var c = text.charAt(i);
 
         // ── 代码围栏 ``` / ~~~（```math / ```latex 转公式，其余原样保留）
-        if (text.substr(i, 3) === '```' || text.substr(i, 3) === '~~~') {
-            var fence = text.substr(i, 3);
-            var closeIdx = text.indexOf(fence, i + 3);
-            var endIdx = closeIdx === -1 ? n : closeIdx + 3;
-            var blockBody = text.substring(i + 3, closeIdx === -1 ? n : closeIdx);
+        // ★ V8.7: 按实际 run 长度匹配 —— 4+ 反引号围栏不再被内部的 ``` 提前误当闭合
+        // ★ V8.8: ①闭合改用 _fenceClosePos（行首完整 run ≥ 开围栏）—— indexOf 固定长度
+        //   在「4 开 5 闭」时残留孤立 `，下一轮行内代码分支吞掉整篇剩余文本；
+        //   ②~ 围栏须在行首 —— 停止正则新增 ~ 后，中文拉长波浪线（好开心~~~~）
+        //   不再被误当代码围栏
+        var fenceM = text.substring(i).match(/^(`{3,}|~{3,})/);
+        if (fenceM && fenceM[1].charAt(0) === '~' && i > 0 && text.charAt(i - 1) !== '\n') fenceM = null;
+        if (fenceM) {
+            var fence = fenceM[1];
+            var fc = _fenceClosePos(text, i, fence);
+            var endIdx = fc ? fc.end : n;
+            var blockBody = text.substring(i + fence.length, fc ? fc.bodyEnd : n);
             var nl = blockBody.indexOf('\n');
             var info = (nl === -1 ? blockBody : blockBody.substring(0, nl)).trim().toLowerCase();
             if (nl !== -1 && /^(math|latex|katex|tex)$/.test(info)) {
@@ -1125,7 +1249,9 @@ function _translateMathCore(text) {
         // ── 普通文本段：处理到下一个特殊记号为止
         // ★ V8.0: 停止正则同时识别 \( \[ \$，保证 $ 不把 \$ 拆开（防 $ 被吞）、
         //          且任何情况下 i 都会前进（与未闭合分支双保险，杜绝死循环）
-        var re = /[`$]|\\[($\[\]]/g;
+        // ★ V8.8: 停止正则新增 ~ —— 旧版不在 ~ 处停，~~~ 代码围栏永远不会被上方围栏
+        //   分支识别，围栏体（含 10^2、\alpha 等）整段流过 _globalTextMathPass 被转换
+        var re = /[`$~]|\\[($\[\]]/g;
         re.lastIndex = i;
         var m2 = re.exec(text);
         var stop = (m2 && m2.index > i) ? m2.index : n;    // m2.index === i 说明下一字符就是 \ 启动符 → 防御
@@ -1135,8 +1261,77 @@ function _translateMathCore(text) {
     }
     return out.join('');
 }
+// ★ V8.6: 代码围栏内外分流工具 —— 后续文本预处理不再碰围栏内容；
+//   亦适用于缩进代码块（并归入围栏侧保护）
+// ★ V8.7: 围栏按实际长度匹配（`{3,}/~{3,}）—— 4 反引号围栏内的 ``` 不再提前结束保护；
+//   闭合行首须为同一字符且长度 ≥ 开围栏（CommonMark 规则）
+var _fenceRe = /^(`{3,}|~{3,})/;
+// ★ V8.8: 围栏闭合搜索 —— 从 fenceStart（开围栏起点）向后逐行找闭合围栏：
+//   行首（≤3 空格缩进）同字符完整 run 且长度 ≥ 开围栏、行尾仅空白（CommonMark 规则）。
+//   旧版 text.indexOf(fence) 只吃固定长度：4 反引号围栏用 5 反引号闭合时残留 1 个孤立 `，
+//   下一轮被当未闭合行内代码、吞掉整篇剩余文本（公式/加粗修复全部失效）。
+//   返回 { bodyEnd: 围栏正文结束位置, end: 闭合围栏结束位置 }；未找到返回 null
+function _fenceClosePos(text, fenceStart, fence) {
+    var ch = fence.charAt(0) === '`' ? '`' : '~', minLen = fence.length;
+    var lineStart = text.indexOf('\n', fenceStart + fence.length);
+    while (lineStart !== -1) {
+        var next = text.indexOf('\n', lineStart + 1);
+        var lineEnd = next === -1 ? text.length : next;
+        var m = text.substring(lineStart + 1, lineEnd).match(new RegExp('^ {0,3}' + ch + '{' + minLen + ',}[ \t]*$'));
+        if (m) return { bodyEnd: lineStart + 1, end: lineStart + 1 + m[0].length };
+        lineStart = next;
+    }
+    return null;
+}
+// ★ V8.8: 行首行内代码围栏判定 —— CommonMark 规定反引号围栏的 info string 不含反引号，
+//   形如 ```inline``` 的行首行内代码（后跟正文）不是围栏；旧版会 inFence=true 锁到文末
+function _fenceLooksOpen(t, f) {
+    if (!f) return false;
+    if (f[1].charAt(0) === '`' && t.slice(f[1].length).indexOf('`') !== -1) return false;
+    return true;
+}
+// ★ V8.8: 闭合围栏行判定 —— 围栏 run 之后仅允许空白（CommonMark）；
+//   防围栏内 `` ````something `` 这类行被误当闭合
+function _fenceLooksClose(t, f, mark) {
+    if (!f || f[1].charAt(0) !== mark.charAt(0) || f[1].length < mark.length) return false;
+    return t.slice(f[1].length).trim() === '';
+}
+function _applyOutsideFences(text, fn) {
+    if (text == null) return text;
+    var lines = String(text).split('\n');
+    var out = [], buf = [], inFence = false, mark = '';
+    function flush(isFence) {
+        if (!buf.length) return;
+        var s = buf.join('\n');
+        out.push(isFence ? s : fn(s));
+        buf = [];
+    }
+    for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        var t = line.replace(/^[ \t]+/, '');
+        var f = t.match(_fenceRe);
+        if (!inFence && f) {
+            if (!_fenceLooksOpen(t, f)) { buf.push(line); continue; }   // 行首行内代码误判围栏
+            flush(false);
+            inFence = true; mark = f[1];
+            buf.push(line); continue;
+        }
+        if (inFence) {
+            buf.push(line);
+            if (_fenceLooksClose(t, f, mark)) { flush(true); inFence = false; mark = ''; }
+            continue;
+        }
+        buf.push(line);
+    }
+    flush(inFence);
+    return out.length ? out.join('\n') : '';
+}
 function disableMarkdownLists(text) {
-    return text.replace(/^(\s*\d+)\./gm, '$1\\.');
+    // ★ V8.6: ①围栏代码块内的 "1. foo" 不再被转义成 "1\. foo"；②缩进 >3 空格
+    //   （缩进代码块）不转义；③数字后须跟空白/行尾（3.14 不受影响）
+    return _applyOutsideFences(text, function (s) {
+        return s.replace(/^( {0,3}\d+)\.(?=\s|$)/gm, '$1\\.');
+    });
 }
 
 // ════════════════════════════════════════════════════
@@ -1158,30 +1353,56 @@ var CM_PUNCT_SRC = '!-/:-@\\[-`{-~\\u00A1\\u00A7\\u00B6\\u00B7\\u00BF' +
     '\\u2010-\\u2027\\u2030-\\u205E\\u3000-\\u303F' +
     '\\uFF01-\\uFF0F\\uFF1A-\\uFF20\\uFF3B-\\uFF40\\uFF5B-\\uFF65';
 var CM_PUNCT_RE = new RegExp('[' + CM_PUNCT_SRC + ']');
-// 加粗对：闭合 ** 前是标点、后跟非空白/非标点/非星号字符 → CommonMark 无法闭合
-var BROKEN_STRONG_RE = new RegExp('\\*\\*([^*\\n](?:[^*\\n]|\\*(?!\\*))*)\\*\\*(?=[^\\s*' + CM_PUNCT_SRC + '])', 'g');
-// 斜体对：同规则（在加粗之后运行，此时只剩单星号）
-var BROKEN_EM_RE = new RegExp('\\*(?!\\*)([^*\\n]+)\\*(?=[^\\s*' + CM_PUNCT_SRC + '])', 'g');
-
+// ★ V8.6: 改为「奇开偶闭」按出现位置配对 —— 旧版全局正则会把「**甲**、**乙**并重」
+//   的「第一对的闭合 **」误当第二对的开头，匹配出 **、** 并破坏成乱码。
+//   规则：第 2k-1 个定界符为开、第 2k 个为闭；仅当「闭合前是标点 && 闭合后
+//   是非空白/非标点/非星号」时才判定为 CommonMark 必然无法闭合、改写为原生标签。
+function _fixEmphasisPairs(line, marker, tag) {
+    if (line.indexOf(marker) === -1) return line;
+    var positions = [], idx = 0;
+    while ((idx = line.indexOf(marker, idx)) !== -1) { positions.push(idx); idx += marker.length; }
+    var out = line, rewrites = [];
+    for (var p = 0; p + 1 < positions.length; p += 2) {
+        var s = positions[p], e = positions[p + 1];
+        var bodyStart = s + marker.length, bodyEnd = e;
+        if (bodyEnd <= bodyStart) continue;                        // *** 连写等空体情形 → 交给 marked
+        var body = line.substring(bodyStart, bodyEnd);
+        if (!body.length || /^\s/.test(body)) continue;            // 开侧须紧跟非空白
+        if (body.charAt(body.length - 1) === '*') continue;        // 保险
+        var after = line.charAt(e + marker.length);
+        if (CM_PUNCT_RE.test(body.charAt(body.length - 1)) &&
+            after && !/\s/.test(after) && after !== '*' && !CM_PUNCT_RE.test(after)) {
+            rewrites.push([s, e, marker, tag]);
+        }
+    }
+    for (var r = rewrites.length - 1; r >= 0; r--) {               // 倒序应用，索引不漂移
+        var w = rewrites[r];
+        out = out.substring(0, w[0]) + '<' + w[3] + '>' + out.substring(w[0] + w[2].length, w[1]) + '</' + w[3] + '>' + out.substring(w[1] + w[2].length);
+    }
+    return out;
+}
 function _fixCjkEmphasisSegment(seg) {
     if (seg.indexOf('*') === -1) return seg;
-    seg = seg.replace(BROKEN_STRONG_RE, function (m, body) {
-        return CM_PUNCT_RE.test(body.charAt(body.length - 1)) ? '<strong>' + body + '</strong>' : m;
-    });
-    seg = seg.replace(BROKEN_EM_RE, function (m, body) {
-        return CM_PUNCT_RE.test(body.charAt(body.length - 1)) ? '<em>' + body + '</em>' : m;
-    });
-    return seg;
+    return seg.split('\n').map(function (line) {
+        return _fixEmphasisPairs(_fixEmphasisPairs(line, '**', 'strong'), '*', 'em');
+    }).join('\n');
 }
 function _fixCjkEmphasis(text) {
     if (!text || text.indexOf('*') === -1) return text;
     var out = [], i = 0, n = text.length;
     while (i < n) {
-        // 代码围栏 ``` / ~~~ —— 整块原样跳过（与公式引擎同款扫描）
-        if (text.substr(i, 3) === '```' || text.substr(i, 3) === '~~~') {
-            var fence = text.substr(i, 3);
-            var closeIdx = text.indexOf(fence, i + 3);
-            var endIdx = closeIdx === -1 ? n : closeIdx + 3;
+        // 代码围栏 ``` / ~~~ —— 整块原样跳过（与公式引擎同款扫描；
+        // ★ V8.7: 按实际 run 长度匹配，4+ 反引号围栏不再被内部 ``` 提前误当闭合）
+        // ★ V8.8: ①闭合改用 _fenceClosePos（行首完整 run ≥ 开围栏，不留孤立残余字符）；
+        //   ②~ 围栏须行首 —— 行中波浪线（好开心~~~~）不再被误当围栏跳过后续加粗修复；
+        //   ③普通段 next 计算加 >i 防御（配合②否决围栏后 i 可能停在 ~ 上，
+        //   indexOf 可返回 i 自身，若不加约束将空段+原地踏步 → 死循环）
+        var fenceM2 = text.substring(i).match(/^(`{3,}|~{3,})/);
+        if (fenceM2 && fenceM2[1].charAt(0) === '~' && i > 0 && text.charAt(i - 1) !== '\n') fenceM2 = null;
+        if (fenceM2) {
+            var fence = fenceM2[1];
+            var fc2 = _fenceClosePos(text, i, fence);
+            var endIdx = fc2 ? fc2.end : n;
             out.push(text.substring(i, endIdx)); i = endIdx; continue;
         }
         // 行内代码 `...` / ``...`` —— 原样跳过
@@ -1193,9 +1414,10 @@ function _fixCjkEmphasis(text) {
         }
         // 普通文本段：处理到下一个围栏 / 反引号为止
         var next = n;
-        var f1 = text.indexOf('```', i); if (f1 !== -1 && f1 < next) next = f1;
-        var f2 = text.indexOf('~~~', i); if (f2 !== -1 && f2 < next) next = f2;
-        var f3 = text.indexOf('`', i);   if (f3 !== -1 && f3 < next) next = f3;
+        var f1 = text.indexOf('```', i); if (f1 > i && f1 < next) next = f1;
+        var f2 = text.indexOf('~~~', i); if (f2 > i && f2 < next) next = f2;
+        var f3 = text.indexOf('`', i);   if (f3 > i && f3 < next) next = f3;
+        if (next <= i) next = i + 1;   // 双保险：任何情况下 i 都前进（与公式引擎同款防御）
         out.push(_fixCjkEmphasisSegment(text.substring(i, next)));
         i = next;
     }
@@ -1207,6 +1429,31 @@ function _fixCjkEmphasis(text) {
 // ══════════════════════════════════════════════════════
 function extractEnglishFilename(text) {
     if (!text) return null;
+    text = String(text);
+    // ★ V8.8: 先剥离文首 YAML frontmatter —— 旧版文首 ---\ntitle:…\n--- 时首行取到「---」
+    //   （尾部清洗成空后回落默认名，frontmatter 的 title 字段从未被利用）。
+    //   frontmatter 合法（体内全为 YAML 行）时：优先取 title: 值为文件名候选，
+    //   否则从剥离后的正文提取标题
+    var fmTitle = null;
+    var fm = text.match(/^---[ \t]*\n((?:[^\n]*\n)+?)---[ \t]*(?=\n|$)/);
+    if (fm) {
+        var fmLines = fm[1].split('\n').filter(function (l) { return l.trim().length > 0; });
+        var allYaml = fmLines.length > 0 && fmLines.every(function (l) {
+            return /^[ \t]*(?:[A-Za-z_][A-Za-z0-9_-]*\s*:|- |#)|^[ \t]{2,}/.test(l);
+        });
+        if (allYaml) {
+            fmLines.forEach(function (l) {
+                var tm = l.match(/^[ \t]*title[ \t]*:[ \t]*(.+?)[ \t]*$/);
+                if (tm && fmTitle === null) fmTitle = tm[1].replace(/^["']|["']$/g, '');
+            });
+            text = text.substring(fm[0].length);
+        }
+    }
+    if (fmTitle) {
+        fmTitle = fmTitle.replace(/[\\\/:\*\?"<>\|#《》]/g, '').replace(/\s+/g, ' ').trim().replace(/[\.\s\-_]+$/, '').trim();
+        if (fmTitle.length > 80) fmTitle = fmTitle.substring(0, 80).trim();
+        if (fmTitle) return fmTitle;
+    }
     var mdMatch   = text.match(/^#{1,6}\s+(.+)/m);
     var htmlMatch = text.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
     var heading   = mdMatch ? mdMatch[1] : (htmlMatch ? htmlMatch[1] : null);
@@ -1252,25 +1499,95 @@ function cleanupList(html) {
     return html.replace(/<li>\s*<p>((?:(?!<\/?p\b|<\/?li\b|<\/?ul\b|<\/?ol\b)[\s\S])*)<\/p>\s*<\/li>/gi, '<li>$1</li>');
 }
 
-// ★ V7.9: 预览区轻量安全过滤（只作用于预览，不改动下载内容）。
-// 粘贴的 Markdown 若内嵌 <img onerror=...> 之类 HTML，经 marked 原样输出进 innerHTML 时会执行脚本；
-// 这里过滤 script 块、onXXX 事件属性和 javascript: 协议。
+// ★ V7.9 → V8.6: 预览区安全过滤重写 —— DOMParser 解析 + 标签/属性白名单。
+// 旧版正则过滤存在可绕过路径：<img/onerror=alert(1) src=x>（事件名前无空白）、
+// java&#x73;cript:（HTML 实体解码）、<scr<script>ipt>（单次替换后拼合）、
+// data:text/html,...；普通英文文本中的 on...= 也会被误删。
+// 现方案：解析成真正的 DOM 树 → 仅按白名单标签/属性重建：
+//   · script/iframe/object/embed/svg/style/link/meta/base/form 等整棵丢弃；
+//   · 事件属性一律不复制；href/src 先剔除空白再判协议（http/https/mailto/tel/
+//     相对地址//# 与安全 data:image —— 排除 svg+xml 与 data:text/html，
+//     堵住 "java\nscript:" 先压缩后判定的变体）；
+//   · style 属性含 javascript:/expression( 时丢弃；
+//   · 文本节点只转义不改内容 —— 普通英文绝不被误伤。
+// 只作用于预览（打印导出取预览 innerHTML，因此同时受保护），不改动下载内容。
+var SAN_TAG_WHITELIST = {
+    A: 1, ABBR: 1, ADDRESS: 1, ARTICLE: 1, ASIDE: 1, B: 1, BDI: 1, BDO: 1, BIG: 1,
+    BLOCKQUOTE: 1, BR: 1, CAPTION: 1, CITE: 1, CODE: 1, COL: 1, COLGROUP: 1, DD: 1,
+    DEL: 1, DETAILS: 1, DFN: 1, DIV: 1, DL: 1, DT: 1, EM: 1, FIGCAPTION: 1, FIGURE: 1,
+    FOOTER: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, HEADER: 1, HR: 1, I: 1,
+    IMG: 1, INS: 1, KBD: 1, LI: 1, MAIN: 1, MARK: 1, NAV: 1, OL: 1, P: 1, PRE: 1,
+    Q: 1, RP: 1, RT: 1, RUBY: 1, S: 1, SAMP: 1, SECTION: 1, SMALL: 1, SPAN: 1,
+    STRIKE: 1, STRONG: 1, SUB: 1, SUMMARY: 1, SUP: 1, TABLE: 1, TBODY: 1, TD: 1,
+    TFOOT: 1, TH: 1, THEAD: 1, TR: 1, TT: 1, U: 1, UL: 1, VAR: 1, WBR: 1
+};
+var SAN_VOID_TAGS = { BR: 1, HR: 1, IMG: 1, COL: 1, WBR: 1 };
+var SAN_ATTRS = ('class,style,title,align,dir,lang,width,height,border,cellpadding,' +
+    'cellspacing,start,type,reversed,value,colspan,rowspan,scope,open,alt').split(',');
+var SAN_URL_ATTRS = { href: 1, src: 1 };
+function _sanEscText(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function _sanEscAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+function _sanCheckUrl(v) {
+    // ★ V8.7: 仅在「协议判定」时压缩空白/控制符（浏览器解析 URL 时会忽略 \t\n\r，
+    //   "java\nscript:" 一类变体必须先压缩再判定）；返回值只去控制符与首尾空白 ——
+    //   合法 URL 中间的空格（…/search?q=hello world）不再被整体删掉
+    var raw = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (raw === '') return '';
+    var compact = raw.replace(/[\u0000-\u0020]/g, '');
+    var s = compact.toLowerCase();
+    var m = s.match(/^([a-z0-9+.\-]+):/);
+    if (m) {
+        var scheme = m[1];
+        if (scheme === 'http' || scheme === 'https' || scheme === 'mailto' || scheme === 'tel') return raw;
+        // ★ V8.7: MIME 子类型后须紧跟 ;、, 或串尾 —— data:image/pngx 一类畸形 MIME 不再放行
+        if (scheme === 'data') return /^data:image\/(png|jpe?g|gif|webp|bmp)(?:[;,]|$)/i.test(s) ? raw : '';
+        return '';
+    }
+    return raw;   // 相对地址 / #锚点 / //协议相对地址
+}
+function _sanAttrOk(name, value) {
+    name = String(name).toLowerCase();
+    if (name.indexOf('data-') === 0) return true;
+    if (SAN_URL_ATTRS[name]) return _sanCheckUrl(value) !== '';
+    if (name === 'target') return /^_blank$/i.test(String(value).trim());
+    // ★ V8.7: style 增加 position:fixed 过滤 —— 粘贴的 HTML 片段不再能以 fixed 遮盖工具界面
+    // ★ V8.8: 检测前先剥离 CSS 注释 —— position:/*x*/fixed 可绕过旧版字面正则
+    //   （浏览器解析 CSS 时注释被忽略，属性实际生效），剥离后再检即可堵住
+    if (name === 'style') {
+        var cssNoCmt = String(value).replace(/\/\*[\s\S]*?\*\//g, '');
+        return !/javascript\s*:|expression\s*\(|position\s*:\s*fixed/i.test(cssNoCmt);
+    }
+    return SAN_ATTRS.indexOf(name) !== -1;
+}
 function sanitizePreviewHtml(html) {
     if (!html) return '';
-    return String(html)
-        .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
-        .replace(/<style\b[\s\S]*?<\/style\s*>/gi, '')          // ★ V8.0: <style> 经 innerHTML 全局生效，会污染整个页面
-        .replace(/<link\b[^>]*>/gi, '')                              // ★ V8.0: 外链样式/预取
-        .replace(/<meta\b[^>]*>/gi, '').replace(/<base\b[^>]*>/gi, '')
-        .replace(/<title\b[\s\S]*?<\/title\s*>/gi, '')     // ★ V8.1: 文档标题不再泄漏成可见正文
-        .replace(/<(iframe|object|embed)\b[\s\S]*?<\/\1\s*>/gi, '')   // ★ V8.0: 嵌入框架
-        .replace(/<(iframe|object|embed)\b[^>]*\/?>/gi, '')
-        .replace(/<!DOCTYPE[^>]*>/gi, '')
-        .replace(/<\/?html\b[^>]*>/gi, '').replace(/<\/?head\b[^>]*>/gi, '').replace(/<\/?body\b[^>]*>/gi, '')
-        .replace(/\son[a-z]{2,}\s*=\s*"[^"]*"/gi, '')
-        .replace(/\son[a-z]{2,}\s*=\s*'[^']*'/gi, '')
-        .replace(/\son[a-z]{2,}\s*=\s*[^\s>]+/gi, '')
-        .replace(/javascript\s*:/gi, '');
+    var doc;
+    try { doc = new DOMParser().parseFromString(String(html), 'text/html'); }
+    catch (e) { return _sanEscText(String(html)); }
+    function serChildren(node) {
+        var out = '';
+        for (var c = node.firstChild; c; c = c.nextSibling) {
+            if (c.nodeType === 3) { out += _sanEscText(c.nodeValue); continue; }
+            if (c.nodeType !== 1) continue;                       // 注释等直接丢弃
+            if (!SAN_TAG_WHITELIST[c.tagName]) continue;          // 非白名单标签：整棵子树丢弃
+            out += serElement(c);
+        }
+        return out;
+    }
+    function serElement(el) {
+        var tagLower = el.tagName.toLowerCase();
+        var attrs = '';
+        for (var i = 0; i < el.attributes.length; i++) {
+            var at = el.attributes[i];
+            var nm = at.name.toLowerCase();
+            if (!_sanAttrOk(nm, at.value)) continue;
+            var val = SAN_URL_ATTRS[nm] ? _sanCheckUrl(at.value) : at.value;
+            attrs += ' ' + nm + '="' + _sanEscAttr(val) + '"';
+        }
+        if (SAN_VOID_TAGS[el.tagName]) return '<' + tagLower + attrs + '>';
+        return '<' + tagLower + attrs + '>' + serChildren(el) + '</' + tagLower + '>';
+    }
+    return serChildren(doc.body);
 }
 
 // ══════════════════════════════════════════════════════
@@ -1280,7 +1597,8 @@ function buildFullHtml(bodyContent, extraCss) {
     // ★ V8.1: body 显式 margin:0 —— 页面边距统一由 sectPr 的 1440 twips 控制（不依赖 CSS 2.54cm），
     //          源文档 CSS 的 body margin 不再与 @page 边距叠加；extraCss 用于「HTML 代码转 Word」注入源文档样式
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
-        'body{font-family:Calibri,"宋体",sans-serif;font-size:14pt;line-height:1.6;margin:0;}' +
+        // ★ V8.6: margin:0 !important —— 源文档 CSS 的 body{margin:...} 不再覆盖（此前拼在后侧会生效）
+        'body{font-family:Calibri,"宋体",sans-serif;font-size:14pt;line-height:1.6;margin:0 !important;}' +
         'p,li{font-size:14pt;line-height:150%;margin-bottom:10pt;text-align:left;}strong{font-weight:bold;}' +
         'h1,h2,h3,h4,h5{color:#000;margin-bottom:15pt;}' +
         'hr{display:none!important;}' +
@@ -1305,6 +1623,64 @@ async function extractMhtFromBlob(blob) {
     return await mhtFile.async('uint8array');
 }
 
+// ★ V8.6: DOM 层按分页符拆段。旧版按字符串 split(WORD_PB)，当 <hr>/分页 div 位于
+//   <div>/<section> 内部时会产出跨段不闭合的 HTML 片段；现解析为 DOM 后按顶层节点
+//   切分，嵌套结构天然完整。嵌套在容器内的分页符用 Range 在其所在位置把容器切成
+//   两半（前半入当前段、后半回队列），既保留分页语义又不产生不闭合片段。
+function _isDomBreak(el) {
+    return !!(el && el.nodeType === 1 &&
+        (el.tagName === 'HR' || /page-break-after\s*:\s*always/i.test(el.getAttribute('style') || '')));
+}
+function _splitHtmlByPageBreaks(bodyContent) {
+    var dom;
+    try { dom = new DOMParser().parseFromString(String(bodyContent), 'text/html'); }
+    catch (e) { return [String(bodyContent)]; }
+    function findBreak(el) {
+        if (!el || el.nodeType !== 1) return null;
+        if (_isDomBreak(el)) return el;
+        for (var i = 0; i < el.childNodes.length; i++) {
+            var f = findBreak(el.childNodes[i]);
+            if (f) return f;
+        }
+        return null;
+    }
+    var segments = [], cur = [];
+    var queue = Array.prototype.slice.call(dom.body.childNodes);
+    while (queue.length) {
+        var n = queue.shift();
+        if (n.nodeType !== 1) { cur.push(n); continue; }
+        var pb = findBreak(n);
+        if (!pb) { cur.push(n); continue; }
+        if (pb === n) { segments.push(cur); cur = []; continue; }   // 顶层分页符
+        // 嵌套分页符：在 pb 处把 n 切成两半（Range 自动克隆半截祖先链，两侧都完整闭合）
+        var before = n.cloneNode(false);
+        try {
+            var r1 = dom.createRange();
+            r1.setStart(n, 0);
+            r1.setEndBefore(pb);
+            before.appendChild(r1.extractContents());
+        } catch (eR) {}
+        if (pb.parentNode) pb.parentNode.removeChild(pb);
+        if (before.childNodes.length) cur.push(before);
+        segments.push(cur); cur = [];
+        queue.unshift(n);   // 剩余部分可能还含分页符 → 回队列重处理
+    }
+    segments.push(cur);
+    var out = [];
+    segments.forEach(function (seg) {
+        if (!seg.length) return;
+        var d = document.createElement('div');
+        seg.forEach(function (n) { d.appendChild(n.cloneNode(true)); });
+        // ★ V8.7: 按实际内容判空（与分页引擎一致）—— 嵌套尾部分页符拆完后剩下的
+        //   <div></div> 空壳（innerHTML 非空但无内容）不再产出纯空白页
+        if (d.textContent.trim().length > 0 || d.querySelector('img,table,svg,canvas,video,iframe,hr')) {
+            var html = d.innerHTML;
+            if (html.trim()) out.push(html);
+        }
+    });
+    return out;
+}
+
 // A4 尺寸（twips）
 var A4_W = '11906', A4_H = '16838';
 // ★ V8.3→V8.4: 页边距参数化 —— 常规页面沿用 1 英寸（1440 twips）；
@@ -1315,7 +1691,6 @@ var DOCX_MARGINS_GW  = { top: 2098, right: 1474, bottom: 1984, left: 1587 };
 function docxMarginsAttr(m) {
     return 'w:top="' + m.top + '" w:right="' + m.right + '" w:bottom="' + m.bottom + '" w:left="' + m.left + '" w:header="720" w:footer="720" w:gutter="0"';
 }
-var MARGINS = docxMarginsAttr(DOCX_MARGINS_STD);   // 兼容旧引用（若有）
 
 // 生成段间换页段落（Word nextPage section break）
 // ★ V7.9 修复：OOXML 规定 sectPr 内 footerReference 必须排在 type/pgSz/pgMar 之前，
@@ -1444,8 +1819,9 @@ async function downloadDocxMultiChunk(bodyContent, filename, extraCss, margins, 
     if (typeof JSZip === 'undefined') { alert('JSZip 库未加载，请检查网络后刷新。'); return; }
     var m = margins || DOCX_MARGINS_STD;
 
-    // 1. 按 WORD_PB 分割 HTML
-    var segments = bodyContent.split(WORD_PB).map(function(s){ return s.trim(); }).filter(function(s){ return s.length > 0; });
+    // 1. ★ V8.6: DOM 层按分页符拆段（旧版字符串 split —— <hr>/分页 div 位于 <div> 内部时
+    //    会产出跨段不闭合的 HTML 片段，Word 打开异常）
+    var segments = _splitHtmlByPageBreaks(bodyContent);
     if (segments.length === 0) segments = [bodyContent];
 
     try {
@@ -1573,7 +1949,8 @@ async function addPageNumberToDocx(blob, pgnum) {
 async function downloadDocx(bodyContent, filename, extraCss, margins, pgnum) {
     var m = margins || DOCX_MARGINS_STD;
     // ★ V7.8: 有分页符时走多段合并路径，无分页符退回单段路径（兼容旧逻辑）
-    if (bodyContent.indexOf(WORD_PB) !== -1) {
+    // ★ V8.6: 检测扩围 —— 任何 page-break-after:always 样式都进多段路径（DOM 拆分兜住非标准写法）
+    if (bodyContent.indexOf(WORD_PB) !== -1 || /page-break-after\s*:\s*always/i.test(bodyContent)) {
         return downloadDocxMultiChunk(bodyContent, filename, extraCss, m, pgnum);
     }
     // 单段：无分页符，走原有路径（加页码+A4）
@@ -1663,7 +2040,8 @@ function buildExcelWorksheet(ws, titleText, parsed) {
                 var isBold = (c === chunkColIdx);
                 var richRuns = parsed.richData && parsed.richData[rIdx] && parsed.richData[rIdx][c];
                 if (richRuns) {
-                    cell.value = { richText: richRuns.map(function (run) { var rFont = /[\u4e00-\u9fa5]/.test(run.text) ? 'SimSun' : 'Times New Roman'; return { text: run.text, font: { name: rFont, size: 14, bold: run.bold || isBold, color: { argb: 'FF000000' } } }; }) };
+                    // ★ V8.6: 音标列富文本不再强制 Times —— 保留 Lucida Sans Unicode 音标字形
+                    cell.value = { richText: richRuns.map(function (run) { var rFont = (c === phoneticColIdx) ? 'Lucida Sans Unicode' : (/[\u4e00-\u9fa5]/.test(run.text) ? 'SimSun' : 'Times New Roman'); return { text: run.text, font: { name: rFont, size: 14, bold: run.bold || isBold, color: { argb: 'FF000000' } } }; }) };
                 } else { cell.value = val; cell.font = { name: fontName, size: 14, bold: isBold, color: { argb: 'FF000000' } }; }
                 cell.alignment = { horizontal: (c === 0 ? 'center' : 'left'), vertical: 'middle', wrapText: true };
                 if (isAlt) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEBF3FB' } };
@@ -1719,7 +2097,8 @@ function _pdfIsBreakMarker(el) {
 function _pdfPrepareLists(root) {
     Array.prototype.slice.call(root.querySelectorAll('ol')).forEach(function (ol) {
         ol.style.listStyle = 'none';
-        var n = 0;
+        var startAttr = parseInt(ol.getAttribute('start'), 10);
+        var n = isNaN(startAttr) ? 0 : startAttr - 1;   // ★ V8.6: <ol start="N"> 续号
         Array.prototype.slice.call(ol.children).forEach(function (li) {
             if (li.tagName !== 'LI') return;
             n++;
@@ -1772,11 +2151,18 @@ function _pdfSplitAtBottom(el, pageBottom, EPS) {
         for (var i = 0; i < node.childNodes.length; i++) {
             var c = node.childNodes[i];
             if (c.nodeType === 3) { if (c.nodeValue.length) texts.push(c); }
-            else if (c.nodeType === 1 && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE') collect(c);
+            else if (c.nodeType === 1) {
+                var tg = c.tagName;
+                if (tg === 'SCRIPT' || tg === 'STYLE') continue;
+                // ★ V8.6: 行内图片/画布等替换元素按 1 字符登记 —— bottomAt 测量不再漏图，
+                //   <p>文字<img></p> 跨页时图片不会被 overflow:hidden 误裁
+                if (tg === 'IMG' || tg === 'CANVAS' || tg === 'VIDEO' || tg === 'SVG' || tg === 'IFRAME') { texts.push(c); continue; }
+                collect(c);
+            }
         }
     })(el);
     if (!texts.length) return null;
-    var lens = texts.map(function (t) { return t.nodeValue.length; });
+    var lens = texts.map(function (t) { return (t.nodeType === 3) ? t.nodeValue.length : 1; });
     var total = 0; for (var i = 0; i < lens.length; i++) total += lens[i];
     function locate(g) {
         for (var k = 0; k < texts.length; k++) {
@@ -1789,8 +2175,15 @@ function _pdfSplitAtBottom(el, pageBottom, EPS) {
     function bottomAt(g) {   // range 覆盖前 g 个字符时最后一行的底部坐标（随 g 单调不减 → 可二分）
         try {
             var loc = locate(g);
-            range.setStart(texts[0], 0);
-            range.setEnd(loc[0], loc[1]);
+            // ★ V8.7: 修复回归 —— 替换元素（IMG/CANVAS/SVG，长度按 1 登记）没有子节点，
+            //   setEnd(img, 1) 会抛 IndexSizeError → bottomAt 返回 Infinity → "整块放得下"的
+            //   双保险失效、本可拆行的段落被整段踢页。改用 Before/After 按元素边界定位：
+            //   loc[1]===0 → 图片未计入（边界在图片前）；loc[1]===1 → 图片已计入（边界在图片后）
+            if (texts[0].nodeType === 3) range.setStart(texts[0], 0);
+            else range.setStartBefore(texts[0]);
+            if (loc[0].nodeType === 3) range.setEnd(loc[0], loc[1]);
+            else if (loc[1] === 0) range.setEndBefore(loc[0]);
+            else range.setEndAfter(loc[0]);
             return range.getBoundingClientRect().bottom;
         } catch (e) { return Infinity; }
     }
@@ -1802,19 +2195,36 @@ function _pdfSplitAtBottom(el, pageBottom, EPS) {
         if (bottomAt(mid) <= pageBottom + EPS) lo = mid; else hi = mid;
     }
     var cut = locate(lo);
+    // ★ V8.6: UTF-16 代理对保护 —— 切点落在低位代理上时回退一位（emoji/生僻字不再劈成乱码）
+    if (cut[0].nodeType === 3 && cut[1] > 0) {
+        var cc = cut[0].nodeValue.charCodeAt(cut[1]);
+        if (cc >= 0xDC00 && cc <= 0xDFFF) cut = [cut[0], cut[1] - 1];
+    }
+    // ★ V8.7: 死循环防护 —— 代理对回退/极窄极端使切点退到块首字符偏移 0 时，
+    //   rest 会原样等于整块内容 → 重新入队后永远拆不完；此时放弃拆分，整块挪页
+    if (cut[0] === texts[0] && cut[1] === 0) return null;
     var restRange = document.createRange();
-    restRange.setStart(cut[0], cut[1]);
+    // ★ V8.7: 与 bottomAt 同样的元素边界处理 —— setStart(img, 0) 会把图片劈成空壳丢失，
+    //   setStartBefore/setStartAfter 保证替换元素完整留在正确的半边
+    if (cut[0].nodeType === 3) restRange.setStart(cut[0], cut[1]);
+    else if (cut[1] === 0) restRange.setStartBefore(cut[0]);
+    else restRange.setStartAfter(cut[0]);
     restRange.setEnd(el, el.childNodes.length);
     var frag = restRange.extractContents();
     var rest = el.cloneNode(false);       // 复制原标签/类/样式，加粗等行内格式由 fragment 原样带过去
     rest.appendChild(frag);
+    // ★ V8.6: 续页排版修复 —— ①段落续行不再重复首行缩进（text-indent:2em）；
+    //   ②列表壳续项不再重复项目符号/编号
+    try { rest.style.textIndent = '0'; } catch (eR) {}
+    var rTag = (el.tagName || '').toUpperCase();
+    if (rTag === 'UL' || rTag === 'OL') { try { rest.style.listStyle = 'none'; } catch (eR) {} }
     // 截断点若恰好停在 <br>/空白前，本页尾部会多出一段放不下的空行 —— 逐个剥掉
     var guard = 6;
     while (guard-- > 0 && el.lastChild && el.getBoundingClientRect().bottom > pageBottom + EPS) {
         var last = el.lastChild;
         if ((last.nodeType === 1 && last.tagName === 'BR') ||
             (last.nodeType === 3 && !last.nodeValue.trim()) ||
-            (last.nodeType === 1 && !last.textContent.trim() && !last.querySelector('img,canvas,svg,hr,table'))) {
+            (last.nodeType === 1 && last.tagName !== 'IMG' && !last.textContent.trim() && !last.querySelector('img,canvas,svg,hr,table'))) {
             el.removeChild(last); continue;
         }
         break;
@@ -1828,7 +2238,13 @@ function _pdfSplitAtBottom(el, pageBottom, EPS) {
         break;
     }
     el.style.marginBottom = '0'; rest.style.marginTop = '0';
-    try { el.style.textAlignLast = 'justify'; } catch (e) {}   // 截断行保持两端对齐（公文惯例）
+    // ★ V8.6: 仅「两端对齐」段落才拉伸截断行 —— 常规左对齐段落与含 <br> 软换行的
+    //   短行不再被 text-align-last:justify 强行拉满整行
+    var _ta = '';
+    try { _ta = getComputedStyle(el).textAlign; } catch (eT) {}
+    if (String(_ta || '').toLowerCase() === 'justify') {
+        try { el.style.textAlignLast = 'justify'; } catch (e) {}   // 截断行保持两端对齐（公文惯例）
+    }
     return rest;
 }
 
@@ -1891,7 +2307,23 @@ function _pdfPaginate(cloneRoot, pagesHolder, cwPx, chPx, pageClass) {
         if (b.nodeType === 1 && b.tagName === 'TABLE') { placeTable(b); continue; }
 
         pageEl.appendChild(b);
-        if (b.getBoundingClientRect().bottom <= pageBottom + EPS) continue;  // 整块放得下
+        if (b.getBoundingClientRect().bottom <= pageBottom + EPS) {          // 整块放得下
+            // ★ V8.6: 标题孤行保护（keep-with-next 近似）—— 标题放得下、但页底剩余
+            //   空间不足下一块约 2 行时，把标题整体挪到新页开头，避免标题独自留在页底
+            // ★ V8.7: 两个边界 —— ①标题已是本页首个元素时不再挪（避免造出空页）；
+            //   ②标题后紧跟强制分页符时不再挪（分页符马上换页，提前挪只会让标题独占一页）
+            if (b.nodeType === 1 && /^H[1-6]$/.test(b.tagName) && queue.length &&
+                pageEl.childNodes.length > 1 && !_pdfIsBreakMarker(queue[0])) {
+                var need = 48;
+                try { var nfs = parseFloat(getComputedStyle(queue[0]).fontSize) || 16; need = nfs * 2.8; } catch (eN) {}
+                if (pageBottom - b.getBoundingClientRect().bottom < need) {
+                    pageEl.removeChild(b);
+                    newPage();
+                    pageEl.appendChild(b);
+                }
+            }
+            continue;
+        }
 
         // 放不下：先在本页剩余空间里按「行」拆，剩余内容回队列下一页续排
         var rest = _pdfSplitAtBottom(b, pageBottom, EPS);
@@ -1987,9 +2419,12 @@ function downloadSplitPdf(btn) {
         btn, PDF_PAGE_STD, false);
 }
 function downloadHtmlPdf(btn) {
+    // ★ V8.6: 与 Word 导出一致 —— 打印文档注入源 HTML <head> 里的样式
+    //   （预览出于安全过滤不含样式，PDF 导出则完整保留）
+    var docInfo = extractHtmlDocument(document.getElementById('html-input').value);
     _printPdfFromPreview('html-preview',
         (extractEnglishFilename(document.getElementById('html-input').value) || 'HTML_to_Doc') + '.pdf',
-        btn, PDF_PAGE_STD, false);
+        btn, PDF_PAGE_STD, false, docInfo.styles);
 }
 
 // ══════════════════════════════════════════════════════
@@ -2046,11 +2481,23 @@ var NORMAL_PRINT_CSS =
 })();
 
 function _buildPrintHtml(contentHtml, page, extraCss, title, wrapperClass) {
+    // ★ V8.8: ①基础样式以 :where(.pdf-root) 低特异性注入（Chrome 88+/FF 78+/Safari 14+）——
+    //   旧版 .pdf-root p 特异性 (0,1,1) 压过源 HTML <style> 的裸标签规则 p{font-size:10pt}、
+    //   th{background:#003366} 等，只有类选择器能覆盖；:where 内选择器不计特异性，
+    //   同特异性下后注入的源样式自然胜出，默认样式与源文档样式可正常叠加。
+    //   （注意：仅浏览器自动分页链路用本函数且无测量环节；自研分页链路
+    //   _gwPrintDocHtml/_stdPrintDocHtml 仍用高特异性原版，测量与打印保持一致。）
+    // ②extraCss 移到打印控制规则之后 —— 源 CSS 少写一个 "}" 时只会吞掉其自身
+    //   后续内容，分页控制/孤行规则不再被残缺样式破坏
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _gwXmlEsc(title || 'Document') + '</title>' +
         '<style>' +
         '@page{size:A4;margin:' + page.top + 'mm ' + page.right + 'mm ' + page.bottom + 'mm ' + page.left + 'mm;}' +
-        'html,body{margin:0;padding:0;background:#fff;}' +
-        (extraCss || NORMAL_PRINT_CSS) +
+        // ★ V8.7: body 边距加 !important —— 源文档 CSS 的 body{margin:...} 拼在后侧不再覆盖
+        'html,body{margin:0 !important;padding:0;background:#fff;}' +
+        // ★ V8.7: 修复回归 —— 基础打印样式始终注入，源样式追加在后可覆盖细节；
+        //   旧版 (extraCss || NORMAL_PRINT_CSS) 只要源 HTML 带一条 <style> 就把
+        //   p/h1-h6/table/pre 的基础样式整体丢掉，与 Word 导出链路行为不一致
+        NORMAL_PRINT_CSS.replace(/\.pdf-root/g, ':where(.pdf-root)') + '\n' +
         // 打印鲁棒性：标题不与正文孤离、表格行不跨页切断、行首行尾不留孤字
         'h1,h2,h3,h4,h5,h6{page-break-after:avoid;break-after:avoid;}' +
         'tr{page-break-inside:avoid;break-inside:avoid;}' +
@@ -2058,6 +2505,7 @@ function _buildPrintHtml(contentHtml, page, extraCss, title, wrapperClass) {
         'blockquote{margin:10pt 2em;}' +
         '.pb-div{page-break-after:always;break-after:page;height:0;}' +
         'img{max-width:100%;height:auto;}' +
+        (extraCss ? '\n' + extraCss : '') +
         '</style></head><body><div class="' + (wrapperClass || 'pdf-root') + '">' + contentHtml + '</div></body></html>';
 }
 
@@ -2068,18 +2516,20 @@ function _pdfWaitImages(win, maxMs) {
         if (!imgs.length) { resolve(); return; }
         var left = imgs.length;
         var done = false;
-        function fin() { if (!done && --left <= 0) { done = true; resolve(); } }
-        var timer = setTimeout(function () { if (!done) { done = true; resolve(); } }, maxMs || 5000);
+        function fin() { if (!done && --left <= 0) { done = true; clearTimeout(timer); resolve(); } }
+        var timer = setTimeout(function () { if (!done) { done = true; clearTimeout(timer); resolve(); } }, maxMs || 5000);
         imgs.forEach(function (i) {
-            i.addEventListener('load', function () { fin(); clearTimeout(timer); });
-            i.addEventListener('error', function () { fin(); clearTimeout(timer); });
+            // ★ V8.6: clearTimeout 移入 fin 的完成分支 —— 多图场景第 1 张加载完不再
+            //   误清总超时（此前第 2 张卡死会拖到外层 12s 兜底、被迫降级图片版 PDF）
+            i.addEventListener('load', fin);
+            i.addEventListener('error', fin);
         });
     });
 }
 
-// 公文打印版式：版心 156×225mm，每页一张 .pgwrap（版心满高），
-// 正文装填高度由页码设置决定（有页码 218mm / 无页码整版心），
-// 版心底边放页码「— N —」。
+// 公文打印版式：版心 156×225mm，每页一张 .pgwrap；
+// ★ V8.6: 正文装填固定 225mm（每面 22 行），页码移出版心（打印底边距 28mm，
+//   页码贴 wrap 底、位于版心下边缘之下，与 GB/T 9704 页码位置一致）。
 // ★ V8.5: 页码定位 CSS 按所选位置生成（wrapHMm = 版心高 mm）
 function _pgNumCss(pn, wrapHMm) {
     var css = '.pgwrap{position:relative;height:' + wrapHMm + 'mm;page-break-after:always;break-after:page;overflow:visible;}' +
@@ -2100,8 +2550,16 @@ function _pgNumCss(pn, wrapHMm) {
 // ★ V8.5: 页码位置按选择生成；「不显示」时正文撑满整个版心
 function _gwPrintDocHtml(src, page, title) {
     var pn = WORD_PGNUM;
-    var fill = (pn === 'none') ? null : 218;   // 无页码时用默认版心满高 225mm
-    var built = _pdfBuildPages(src, page, 'word-style gw-page', fill);
+    // ★ V8.6: 页码条不再挤占版心 —— 打印页底边距 35→28mm；正文装填固定 225mm
+    //   （22 行 × 28.8 磅 = 223.4mm，每面满 22 行，与提示文案一致）；
+    //   .pgwrap 高 = 版心高（留 0.5mm 防整页溢出），页码贴 wrap 底部 ——
+    //   位于版心下边缘之下，对齐 GB/T 9704 的页码位置。
+    // ★ V8.7: 打印底边距 28→25mm —— 满页 22 行时正文底边到页码顶边的间隙由约 2mm
+    //   增至约 5mm，更接近 GB/T 9704「下空一行」的观感；正文装填仍固定 225mm（每面 22 行）
+    // ★ V8.8: 注释数值同步 —— wrapHMm = 297-37-25-0.5 = 234.5mm（V8.7 调整底边距后注释仍写 231.5）
+    var printPage = { top: page.top, right: page.right, bottom: 25, left: page.left };
+    var wrapHMm = 297 - printPage.top - printPage.bottom - 0.5;          // 234.5mm（top 37 / bottom 25）
+    var built = _pdfBuildPages(src, printPage, 'word-style gw-page', 225);
     try {
         if (!built.pages.length) return null;
         var sheets = '';
@@ -2115,9 +2573,9 @@ function _gwPrintDocHtml(src, page, title) {
         }
         return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _gwXmlEsc(title || 'Document') + '</title>' +
             '<style>' +
-            '@page{size:A4;margin:' + page.top + 'mm ' + page.right + 'mm ' + page.bottom + 'mm ' + page.left + 'mm;}' +
+            '@page{size:A4;margin:' + printPage.top + 'mm ' + printPage.right + 'mm ' + printPage.bottom + 'mm ' + printPage.left + 'mm;}' +
             'html,body{margin:0;padding:0;background:#fff;}' +
-            GW_CSS_TEXT + _pgNumCss(pn, 297 - page.top - page.bottom) +
+            GW_CSS_TEXT + _pgNumCss(pn, wrapHMm) +
             '</style></head><body>' + sheets + '</body></html>';
     } finally {
         if (built.holder && built.holder.parentNode) built.holder.parentNode.removeChild(built.holder);
@@ -2129,7 +2587,7 @@ function _gwPrintDocHtml(src, page, title) {
 //   「不显示」时不走本函数，保持浏览器自动分页（原路径）。
 function _stdPrintDocHtml(src, page, title) {
     var pn = WORD_PGNUM;
-    var wrapHMm = 297 - page.top - page.bottom;               // 版心高（常规 A4 边距下 270mm）
+    var wrapHMm = 297 - page.top - page.bottom - 0.5;         // 版心高（常规 A4 边距下 270mm；★ V8.6: 留 0.5mm 防整页溢出）
     var fillMm = (pn === 'none') ? null : (wrapHMm - 8);      // 留 8mm 给底部页码
     var built = _pdfBuildPages(src, page, 'pdf-root', fillMm);
     try {
@@ -2155,7 +2613,7 @@ function _stdPrintDocHtml(src, page, title) {
     }
 }
 
-function _printPdfFromPreview(previewId, filename, btn, page, gwMode) {
+function _printPdfFromPreview(previewId, filename, btn, page, gwMode, extraCss) {
     var src = document.getElementById(previewId);
     if (!src) return;
     if (!src.innerHTML.replace(/<[^>]*>/g, '').trim()) { alert('预览为空，请先在左侧输入内容。'); return; }
@@ -2178,17 +2636,26 @@ function _printPdfFromPreview(previewId, filename, btn, page, gwMode) {
         var content = src.innerHTML
             .replace(/<div class="page-break-line"[^>]*>\s*<\/div>/g, '<div class="pb-div"></div>')
             .replace(/<div\s+style=["']?page-break-after\s*:\s*always;?["']?\s*>\s*<\/div>/gi, '<div class="pb-div"></div>');
-        printDoc = _buildPrintHtml(content, page, '', baseName, 'pdf-root');
+        printDoc = _buildPrintHtml(content, page, extraCss || '', baseName, 'pdf-root');
     }
 
     var iframe = document.createElement('iframe');
     iframe.setAttribute('aria-hidden', 'true');
-    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:210mm;height:297mm;opacity:0.01;border:0;visibility:hidden;';
+    // ★ V8.6: 去掉 visibility:hidden（个别浏览器打印时连内容一并不可见）；
+    //   改 opacity:0 + pointer-events:none —— 视觉隐藏但打印可用
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:210mm;height:297mm;opacity:0;pointer-events:none;border:0;';
     document.body.appendChild(iframe);
 
-    var printed = false, fallbacked = false;
+    var printed = false, fallbacked = false, iframeRemoved = false;
+    function removeIframe() {
+        if (iframeRemoved) return;
+        iframeRemoved = true;
+        if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }
     function cleanup() {
-        setTimeout(function () { if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe); }, 400);
+        // ★ V8.6: afterprint（打印对话框关闭）后销毁 iframe；5 分钟兜底 ——
+        //   旧版 400ms 即移除，在打印非阻塞的 Firefox/Safari/移动端上会得到空白打印预览
+        setTimeout(removeIframe, 300000);
     }
     function doPrint() {
         if (printed || fallbacked) return;
@@ -2198,7 +2665,8 @@ function _printPdfFromPreview(previewId, filename, btn, page, gwMode) {
             win.focus();
             win.print();   // 打印窗口打开：用户选择「另存为 PDF / Save as PDF」
             _pdfToast(gwMode
-                ? '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」。公文版式导出后文字可选中、可复制，' + _pgNumDesc() + '。'
+                ? '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」。公文版式导出后文字可选中、可复制，' + _pgNumDesc() +
+                  '。建议在打印选项中取消勾选「页眉和页脚」，避免浏览器默认页脚叠在公文页码下方。'
                 : '已打开打印窗口：请在「目标打印机」中选择「另存为 PDF / Save as PDF」，保存后即为文字可选中、可复制的 PDF' +
                   (previewId === 'word-preview' ? '，' + _pgNumDesc() + '。' : '。'));
             if (btn) { btn.disabled = false; btn.textContent = '📄 下载 PDF'; }
@@ -2206,20 +2674,27 @@ function _printPdfFromPreview(previewId, filename, btn, page, gwMode) {
         } catch (err) {
             fallbacked = true;
             console.warn('打印导出失败，回退图片版 PDF:', err);
-            if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+            removeIframe();
             _generatePdfFromPreview(previewId, filename, btn, page, gwMode ? 'word-style gw-page' : 'word-style');
         }
     }
 
     try {
         var doc = iframe.contentWindow.document;
-        doc.open();
-        doc.write(printDoc);
-        doc.close();
-        // 等待加载 + 图片就绪后调起打印；再留一个定时器双保险
+        // ★ V8.7: onload 先绑定再写入 —— doc.close() 后个别浏览器可能已同步触发完
+        //   load 事件，晚绑会漏接、白等 1.5s 定时器兜底
         iframe.onload = function () {
             _pdfWaitImages(iframe.contentWindow, 5000).then(function () { setTimeout(doPrint, 80); });
         };
+        doc.open();
+        doc.write(printDoc);
+        doc.close();
+        // ★ V8.6: 打印对话框关闭后销毁 iframe（配合 cleanup 的 5 分钟兜底）
+        try {
+            var pw = iframe.contentWindow;
+            if (pw && pw.addEventListener) pw.addEventListener('afterprint', function () { setTimeout(removeIframe, 500); });
+        } catch (eAp) {}
+        // 等待加载 + 图片就绪后调起打印；再留一个定时器双保险
         setTimeout(function () {
             if (printed || fallbacked) return;
             if (!iframe.contentWindow || !iframe.contentWindow.document || iframe.contentWindow.document.readyState !== 'complete') return;
@@ -2229,14 +2704,14 @@ function _printPdfFromPreview(previewId, filename, btn, page, gwMode) {
         setTimeout(function () {
             if (!printed && !fallbacked) {
                 fallbacked = true;
-                if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+                removeIframe();
                 console.warn('打印文档加载超时，回退图片版 PDF');
                 _generatePdfFromPreview(previewId, filename, btn, page, gwMode ? 'word-style gw-page' : 'word-style');
             }
         }, 12000);
     } catch (err) {
         fallbacked = true;
-        if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        removeIframe();
         console.warn('打印导出初始化失败，回退图片版 PDF:', err);
         _generatePdfFromPreview(previewId, filename, btn, page, gwMode ? 'word-style gw-page' : 'word-style');
     }
@@ -2320,28 +2795,99 @@ function _pgNumDesc() {
 // ★ V8.4-3: 英文直引号 → 中文弯引号（按行配对；代码围栏与行内代码不动）
 //   AI 输出常带英文直引号 "xx"，公文/正式文档应为 “xx”；
 //   这与 Word 输入时「自动更正 → 直引号替换为弯引号」的行为一致。
+// ★ V8.6: 修复引号转换破坏 HTML 的问题 ——
+//   ①HTML 标签整体跳过（分页 div 的 style 属性、<img src>/<a href> 不再被
+//     改成弯引号导致失效）；②行内代码支持双反引号写法；③Markdown 链接标题
+//   [t](url "title") 跳过；④配对状态跨行延续（空行重置），不再每行都重置成左引号。
 // ─────────────────────────────────────────────────────
-function _smartQuotesLine(line) {
-    if (line.indexOf('"') === -1) return line;
-    var out = '', open = true, inCode = false;
-    for (var i = 0; i < line.length; i++) {
-        var ch = line.charAt(i);
-        if (ch === '`') { inCode = !inCode; out += ch; continue; }
-        if (ch === '"' && !inCode) { out += open ? '“' : '”'; open = !open; continue; }
-        out += ch;
+// ★ V8.7: 严格的同行 HTML 标签/注释匹配 —— <后跟字母但行内没有合法闭合 > 的（如数学不等式 x<y）
+//   不再被当标签吞掉整行引号转换；跨行标签属已知局限（围栏外极罕见）
+// ★ V8.8: 标签匹配收紧为「语法合法的标签」—— 旧版属性区 [^>"'] 会把
+//   「x<y 且他说 "你好"，而 a>b」中间的整段正文当属性吞掉（引号转换整行失效）。
+//   现：闭合标签不允许带属性；开标签属性须为合法属性语法（属性名 [a-zA-Z_:] 开头，
+//   值为成对引号串或无引号 token）—— 正文里的中文/引号会立刻失配 → 正常转换引号
+var _sqTagRe  = /^<(?:\/[a-zA-Z][a-zA-Z0-9-]*\s*|[a-zA-Z][a-zA-Z0-9-]*(?:\s+[a-zA-Z_:][a-zA-Z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?)>/;
+var _sqCmtRe  = /^<!--[\s\S]*?-->/;
+function _smartQuotesLine(line, openIn) {
+    if (line.indexOf('"') === -1) return { line: line, open: !!openIn };
+    var open = !!openIn, out = '', seg = '', i = 0, n = line.length;
+    function flushSeg() {
+        if (!seg) return;
+        for (var k = 0; k < seg.length; k++) {
+            var c = seg.charAt(k);
+            if (c === '"') { out += open ? '\u201C' : '\u201D'; open = !open; }
+            else out += c;
+        }
+        seg = '';
     }
-    return out;
+    while (i < n) {
+        var ch = line.charAt(i);
+        // ① HTML 标签/注释整体保护（★ V8.7: 必须是完整闭合的合法标签 ——
+        //    x<y 且无 > 的数学不等式不再被误当标签而吞掉整行引号转换）
+        if (ch === '<') {
+            var mT = line.substring(i).match(_sqTagRe) || line.substring(i).match(_sqCmtRe);
+            if (mT) {
+                flushSeg();
+                out += mT[0];
+                i += mT[0].length; continue;
+            }
+        }
+        // ② 行内代码保护（反引号串，含 `` `` 双反引号写法）
+        if (ch === '`') {
+            var run = 1; while (line.charAt(i + run) === '`') run++;
+            var j = i + run, found = -1, foundLen = 0;
+            while (j < n) {
+                if (line.charAt(j) === '`') {
+                    var rlen = 1; while (line.charAt(j + rlen) === '`') rlen++;
+                    if (rlen >= run) { found = j; foundLen = rlen; break; }
+                    j += rlen; continue;
+                }
+                j++;
+            }
+            var codeEnd = found === -1 ? n : found + foundLen;
+            flushSeg();
+            out += line.substring(i, codeEnd);
+            i = codeEnd; continue;
+        }
+        // ③ Markdown 链接/图片目标保护：](url "title") 内的引号不再被改坏
+        if (ch === ']' && line.charAt(i + 1) === '(') {
+            var depth = 0, k2 = i + 1;
+            while (k2 < n) {
+                var cj = line.charAt(k2);
+                if (cj === '(') depth++;
+                else if (cj === ')') { depth--; if (depth === 0) { k2++; break; } }
+                k2++;
+            }
+            if (depth === 0 && k2 > 0 && line.charAt(k2 - 1) === ')') {
+                flushSeg();
+                out += line.substring(i, k2);
+                i = k2; continue;
+            }
+        }
+        seg += ch; i++;
+    }
+    flushSeg();
+    return { line: out, open: open };
 }
 function _smartQuotes(text) {
     if (!text || text.indexOf('"') === -1) return text;
-    var lines = String(text).split('\n'), inFence = false, fenceMark = '';
+    var lines = String(text).split('\n'), inFence = false, fenceMark = '', open = true;
     for (var i = 0; i < lines.length; i++) {
         var line = lines[i], t = line.trim();
-        if (!inFence && (t.slice(0, 3) === '```' || t.slice(0, 3) === '~~~')) {
-            inFence = true; fenceMark = t.slice(0, 3); continue;
+        // ★ V8.7: 围栏按实际长度匹配（与 _applyOutsideFences 同规则）
+        // ★ V8.8: 行首行内代码（如 ```inline``` "quote"）不再误判为围栏 ——
+        //   反引号围栏的 info string 不含反引号（CommonMark）；闭合围栏行
+        //   后仅允许空白。旧版 inFence=true 会锁到文末、后续行引号全部不转换
+        var f = t.match(_fenceRe);
+        if (!inFence && f) {
+            if (!_fenceLooksOpen(t, f)) { f = null; }                  // 行首行内代码 → 当普通行处理
+            else { inFence = true; fenceMark = f[1]; open = true; continue; }
         }
-        if (inFence) { if (t.slice(0, 3) === fenceMark) inFence = false; continue; }
-        lines[i] = _smartQuotesLine(line);
+        if (inFence) { if (_fenceLooksClose(t, f, fenceMark)) { inFence = false; open = true; } continue; }
+        if (!t) { open = true; continue; }          // ★ V8.6: 空行重置为「期待左引号」——新段落从左引号起头
+        var r = _smartQuotesLine(line, open);        // ★ V8.6: 配对状态跨行延续（同段内不再每行都从左引号起头）
+        open = r.open;
+        lines[i] = r.line;
     }
     return lines.join('\n');
 }
@@ -2423,36 +2969,64 @@ function _gwParaXml(runs, opt) {
 }
 var GW_IND2 = 'w:firstLine="640" w:firstLineChars="200"';   // 首行缩进 2 字（3号字 2×16pt=640twips）
 function _gwHeadingXml(el, lvl, imgs) {
+    // ★ V8.6: ①h1 行距固定 33 磅（660 twips）—— 二号字 22pt 不再被 28.8 磅行距切头切脚，
+    //           与预览/PDF 的 line-height:1.5 一致；②ascii 字体改 Times New Roman（数字/英文观感）
     var map = {
-        1: { f: '方正小标宋简体', sz: 44, outline: 0, jc: 'center', after: GW_LINE, ind: null, b: false },
-        2: { f: '黑体', sz: 32, outline: 1, jc: 'both', after: 0, ind: GW_IND2, b: false },
-        3: { f: '楷体', sz: 32, outline: 2, jc: 'both', after: 0, ind: GW_IND2, b: false },
-        4: { f: '仿宋', sz: 32, outline: 3, jc: 'both', after: 0, ind: GW_IND2, b: true },
-        5: { f: '仿宋', sz: 32, outline: 4, jc: 'both', after: 0, ind: GW_IND2, b: true },
-        6: { f: '仿宋', sz: 32, outline: 5, jc: 'both', after: 0, ind: GW_IND2, b: true }
+        1: { f: '方正小标宋简体', a: 'Times New Roman', sz: 44, outline: 0, jc: 'center', after: GW_LINE, ind: null, b: false, line: 660 },
+        2: { f: '黑体', a: 'Times New Roman', sz: 32, outline: 1, jc: 'both', after: 0, ind: GW_IND2, b: false, line: GW_LINE },
+        3: { f: '楷体', a: 'Times New Roman', sz: 32, outline: 2, jc: 'both', after: 0, ind: GW_IND2, b: false, line: GW_LINE },
+        4: { f: '仿宋', a: 'Times New Roman', sz: 32, outline: 3, jc: 'both', after: 0, ind: GW_IND2, b: true, line: GW_LINE },
+        5: { f: '仿宋', a: 'Times New Roman', sz: 32, outline: 4, jc: 'both', after: 0, ind: GW_IND2, b: true, line: GW_LINE },
+        6: { f: '仿宋', a: 'Times New Roman', sz: 32, outline: 5, jc: 'both', after: 0, ind: GW_IND2, b: true, line: GW_LINE }
     };
     var m = map[lvl] || map[4];
-    var runs = _gwRunsOf(el, _gwBase(m.f, m.f, m.sz, m.b), imgs);
-    return _gwParaXml(runs, { after: m.after, jc: m.jc, ind: m.ind, outline: m.outline });
+    var runs = _gwRunsOf(el, _gwBase(m.f, m.a, m.sz, m.b), imgs);
+    return _gwParaXml(runs, { after: m.after, jc: m.jc, ind: m.ind, outline: m.outline, line: m.line });
 }
 function _gwListXml(list, depth, imgs, out) {
     var ordered = list.tagName.toUpperCase() === 'OL';
-    var n = 0;
+    // ★ V8.6: 支持 <ol start="N"> 续号
+    var startAttr = parseInt(list.getAttribute('start'), 10);
+    var n = isNaN(startAttr) ? 0 : startAttr - 1;
     Array.prototype.slice.call(list.children).forEach(function (li) {
         if (li.tagName.toUpperCase() !== 'LI') return;
         n++;
-        var inlineHolder = document.createElement('span');
-        var subLists = [];
+        // ★ V8.6: li 内多个 <p> → 各自成段（旧版拼进同一 inlineHolder，段1/段2 粘连无分隔）；
+        //   行内内容/子列表分流；图片占位段随段落即时输出
+        var paras = [], cur = document.createElement('span'), hasCur = false, subLists = [];
         Array.prototype.slice.call(li.childNodes).forEach(function (c) {
-            if (c.nodeType === 1 && (c.tagName.toUpperCase() === 'UL' || c.tagName.toUpperCase() === 'OL')) subLists.push(c);
-            else if (c.nodeType === 1 && c.tagName.toUpperCase() === 'P') {
-                Array.prototype.slice.call(c.childNodes).forEach(function (pc) { inlineHolder.appendChild(pc.cloneNode(true)); });
-            } else inlineHolder.appendChild(c.cloneNode(true));
+            var ct = (c.nodeType === 1) ? c.tagName.toUpperCase() : '';
+            if (ct === 'UL' || ct === 'OL') { subLists.push(c); return; }
+            if (ct === 'P') {
+                // ★ V8.7: 只推入非空 cur —— <p>段1</p>\n<p>段2</p> 中间的纯换行文本节点
+                //   不再生成只含 \n 的空段落（Word 里不再多出一行空白）
+                if (hasCur && (cur.textContent.trim() || cur.querySelector('img,canvas,svg'))) paras.push(cur);
+                cur = document.createElement('span'); hasCur = false;
+                var sp = document.createElement('span');
+                Array.prototype.slice.call(c.childNodes).forEach(function (pc) { sp.appendChild(pc.cloneNode(true)); });
+                paras.push(sp);
+                return;
+            }
+            // ★ V8.7: 段落间的纯空白节点（无正在累积的行内内容时）直接跳过
+            if (c.nodeType === 3 && !c.nodeValue.trim() && !hasCur) return;
+            cur.appendChild(c.cloneNode(true)); hasCur = true;
         });
-        var runs = _gwRunXml(ordered ? (n + '. ') : '• ', _gwBase('仿宋', 'Times New Roman', 32)) +
-                   _gwRunsOf(inlineHolder, _gwBase('仿宋', 'Times New Roman', 32), imgs);
+        // ★ V8.7: 尾部同样判空 —— 只含空白/换行的 cur 不入段
+        if (hasCur && (cur.textContent.trim() || cur.querySelector('img,canvas,svg'))) paras.push(cur);
+        if (!paras.length) paras.push(document.createElement('span'));
         var leftChars = 200 * (depth + 1);
-        out.push(_gwParaXml(runs, { ind: 'w:leftChars="' + leftChars + '" w:left="' + (leftChars * 3.2) + '" w:hangingChars="200" w:hanging="640"' }));
+        var leftTw = Math.round(leftChars * 3.2);   // ★ V8.6: twips 始终取整，OOXML 不接受小数
+        var base = _gwBase('仿宋', 'Times New Roman', 32);
+        for (var pi = 0; pi < paras.length; pi++) {
+            var s0 = imgs.length;
+            var runs = (pi === 0 ? _gwRunXml(ordered ? (n + '. ') : '• ', base) : '') +
+                       _gwRunsOf(paras[pi], base, imgs);
+            var ind = (pi === 0)
+                ? 'w:leftChars="' + leftChars + '" w:left="' + leftTw + '" w:hangingChars="200" w:hanging="640"'
+                : 'w:leftChars="' + leftChars + '" w:left="' + leftTw + '"';
+            out.push(_gwParaXml(runs, { ind: ind }));
+            _gwFlushImages(s0, imgs, out);
+        }
         subLists.forEach(function (sl) { _gwListXml(sl, depth + 1, imgs, out); });
     });
 }
@@ -2508,42 +3082,94 @@ function _gwTableXml(tbl, imgs) {
 function _gwImgMarkerPara(i) {
     return _gwParaXml(_gwRunXml('__GWIMG' + i + '__', _gwBase('仿宋', 'Times New Roman', 32)), { jc: 'center', line: 240, lineRule: 'auto' });
 }
+// ★ V8.6: 图片占位段只在「直接产出文字段落」的位置追加 —— 旧版在函数末尾统一追加，
+//   嵌套容器（<div><p><img></p></div>、blockquote 内列表等）会把内层已输出的
+//   __GWIMGN__ 再复制一份，每多一层容器多一张重复图。
+function _gwFlushImages(startIdx, imgs, out) {
+    for (var i = startIdx; i < imgs.length; i++) out.push(_gwImgMarkerPara(i));
+}
 function _gwAnyBlock(el, imgs, out) {
-    var start = imgs.length;
     var tag = el.tagName.toUpperCase();
     if (tag === 'HR') { out.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return; }
     if (/page-break-after\s*:\s*always/i.test(el.getAttribute('style') || '')) {
         out.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return;
     }
-    if (tag === 'IMG') { imgs.push(el.getAttribute('src') || ''); }
+    if (tag === 'IMG') {
+        imgs.push(el.getAttribute('src') || '');
+        out.push(_gwImgMarkerPara(imgs.length - 1));
+    }
     else if (tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'H5' || tag === 'H6') {
+        var h0 = imgs.length;
         out.push(_gwHeadingXml(el, parseInt(tag.charAt(1), 10), imgs));
+        _gwFlushImages(h0, imgs, out);
     }
     else if (tag === 'P') {
+        var p0 = imgs.length;
         out.push(_gwParaXml(_gwRunsOf(el, _gwBase('仿宋', 'Times New Roman', 32), imgs), { ind: GW_IND2 }));
+        _gwFlushImages(p0, imgs, out);
     }
     else if (tag === 'UL' || tag === 'OL') { _gwListXml(el, 0, imgs, out); }
     else if (tag === 'BLOCKQUOTE') {
         Array.prototype.slice.call(el.childNodes).forEach(function (c) {
             if (c.nodeType !== 1) return;
             if (c.tagName.toUpperCase() === 'P') {
+                var bq0 = imgs.length;
                 out.push(_gwParaXml(_gwRunsOf(c, _gwBase('楷体', 'Times New Roman', 32), imgs),
                     { ind: 'w:leftChars="200" w:left="640" ' + GW_IND2 }));
+                _gwFlushImages(bq0, imgs, out);
             } else _gwAnyBlock(c, imgs, out);
         });
     }
     else if (tag === 'PRE') { _gwPreXml(el, out); }
     else if (tag === 'TABLE') {
+        var t0 = imgs.length;
         out.push(_gwTableXml(el, imgs));
         out.push(_gwParaXml('', { line: 240, lineRule: 'auto' }));   // 表后补一段（Word 要求表格后有段落）
+        _gwFlushImages(t0, imgs, out);
     }
     else {
         Array.prototype.slice.call(el.childNodes).forEach(function (c) { if (c.nodeType === 1) _gwAnyBlock(c, imgs, out); });
     }
-    // 本块内出现的图片 → 追加图片占位段（稍后替换为 drawing）
-    for (var i = start; i < imgs.length; i++) out.push(_gwImgMarkerPara(i));
 }
 // 图片媒体准备：data: / http(s) → {ext,b64,w,h}；失败为 null
+// ★ V8.6: webp / svg+xml 等 Word 不接受的格式先经离屏 canvas 转 PNG 再入包
+//   （旧版 ext 直取 blob.type，[Content_Types].xml 缺声明 → Word 报「无法读取的内容」；
+//    svg+xml 的文件名 image1.svg+xml 亦非法）。转换失败回落为占位提示文字。
+var GW_SAFE_IMG_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'bmp'];
+async function _gwCanvasConvert(blob) {
+    var img = null, revoke = null;
+    try { img = await createImageBitmap(blob); } catch (e) { img = null; }
+    if (!img) {
+        var url = URL.createObjectURL(blob);
+        revoke = url;
+        img = await new Promise(function (resolve, reject) {
+            var im = new Image();
+            im.onload = function () { resolve(im); };
+            im.onerror = function () {
+                // ★ V8.7: 解码失败时同步释放 objectURL —— reject 抛出会绕过后面
+                //   的 try/finally，旧版此路径泄漏 blob URL
+                if (revoke) { try { URL.revokeObjectURL(revoke); } catch (eR) {} revoke = null; }
+                reject(new Error('decode fail'));
+            };
+            im.src = url;
+        });
+    }
+    try {
+        var w = img.width || img.naturalWidth || 0;
+        var h = img.height || img.naturalHeight || 0;
+        if (!w || !h) throw new Error('no size');
+        var canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        var pngBlob = await new Promise(function (resolve, reject) {
+            canvas.toBlob(function (b) { if (b) resolve(b); else reject(new Error('toBlob fail')); }, 'image/png');
+        });
+        return { blob: pngBlob, w: w, h: h };
+    } finally {
+        if (img.close) { try { img.close(); } catch (e) {} }
+        if (revoke) { try { URL.revokeObjectURL(revoke); } catch (e) {} }
+    }
+}
 async function _gwPrepareMedia(srcs) {
     var media = [];
     for (var i = 0; i < srcs.length; i++) {
@@ -2554,16 +3180,24 @@ async function _gwPrepareMedia(srcs) {
             if (!resp.ok) throw new Error('http ' + resp.status);
             var blob = await resp.blob();
             if (!/^image\//.test(blob.type)) throw new Error('not image');
-            var buf = await blob.arrayBuffer();
-            var u8 = new Uint8Array(buf), bin = '';
-            for (var j = 0; j < u8.length; j += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(j, j + 0x8000));
-            var ext = (blob.type.split('/')[1] || 'png').toLowerCase().replace('jpeg', 'jpg');
-            var w = 0, h = 0;
-            try {
-                var bm = await createImageBitmap(blob);
-                w = bm.width; h = bm.height; bm.close && bm.close();
-            } catch (e) { w = 0; h = 0; }
-            if (w > 0) item = { ext: ext, b64: btoa(bin), w: w, h: h };
+            var ext = ((blob.type.split('/')[1] || '').split(';')[0].trim().toLowerCase() || '').replace('jpeg', 'jpg');
+            var dims = null, finalBlob = blob;
+            if (GW_SAFE_IMG_EXTS.indexOf(ext) === -1) {
+                var conv = await _gwCanvasConvert(blob);          // webp/svg → png
+                finalBlob = conv.blob; ext = 'png'; dims = { w: conv.w, h: conv.h };
+            } else {
+                try {
+                    var bm = await createImageBitmap(blob);
+                    dims = { w: bm.width, h: bm.height };
+                    bm.close && bm.close();
+                } catch (e) { dims = null; }
+            }
+            if (dims && dims.w > 0) {
+                var buf = await finalBlob.arrayBuffer();
+                var u8 = new Uint8Array(buf), bin = '';
+                for (var j = 0; j < u8.length; j += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(j, j + 0x8000));
+                item = { ext: ext, b64: btoa(bin), w: dims.w, h: dims.h };
+            }
         } catch (e) { item = null; }
         media.push(item);
     }
@@ -2736,29 +3370,48 @@ async function downloadGwDocx(bodyHtml, filename) {
 }
 
 function preprocessPageBreaks(text) {
+    // ★ V8.6: ①文首 YAML frontmatter（---\nkey: value\n---）整块移除 ——
+    //          两道 --- 不再被拆成两处分页符；②围栏代码块内的 --- 不再被插入空行
+    text = String(text == null ? '' : text);
+    // ★ V8.7: frontmatter 匹配扩为多行 —— 真实的 ---\ntitle:…\nauthor:…\n--- 不再被拆成
+    //   两处分页符；首行须符合 key: 格式才移除（防止把普通分隔线误当 frontmatter）
+    // ★ V8.8: 校验体内「所有非空行」均为 YAML 行 —— 旧版仅查首行，形如
+    //   ---\nNote: 第一页正文…\n第二页前的普通句子\n--- 的分页写法会因首行碰巧带
+    //   冒号而被整块静默删除（整页内容丢失）。YAML 行 = key: 值 / 列表项 - / 注释 # /
+    //   2 空格以上缩进续行
+    var fm = text.match(/^---[ \t]*\n((?:[^\n]*\n)+?)---[ \t]*(?=\n|$)/);
+    if (fm) {
+        var fmLines = fm[1].split('\n').filter(function (l) { return l.trim().length > 0; });
+        var allYaml = fmLines.length > 0 && fmLines.every(function (l) {
+            return /^[ \t]*(?:[A-Za-z_][A-Za-z0-9_-]*\s*:|- |#)|^[ \t]{2,}/.test(l);
+        });
+        if (allYaml) text = text.substring(fm[0].length);
+    }
     // ★ V8.0: 单独成行的 --- / *** / ___ 若紧跟正文行，marked 会把上一行解析成 setext h2 而非 <hr>；
     //          给这类分隔线前后补空行，确保稳定解析为分页 <hr>
-    text = text.replace(/([^\n])\n(---+|\*\*\*+|___+)[ \t]*$/gm, '$1\n\n$2')
-               .replace(/^(---+|\*\*\*+|___+)[ \t]*\n(?=\n*[^\n])/gm, '$1\n\n');
-    // ★ FIX 2: 将分页 div 转换为 --- （marked 默认将 --- 解析为 <hr>，此步额外保险）
-    return text.replace(/<div\s+style=["']page-break-after\s*:\s*always;?["']\s*>\s*<\/div>/gi, '\n\n---\n\n');
+    return _applyOutsideFences(text, function (s) {
+        return s.replace(/([^\n])\n(---+|\*\*\*+|___+)[ \t]*$/gm, '$1\n\n$2')
+                .replace(/^(---+|\*\*\*+|___+)[ \t]*\n(?=\n*[^\n])/gm, '$1\n\n')
+                // ★ FIX 2: 将分页 div 转换为 --- （marked 默认将 --- 解析为 <hr>，此步额外保险）
+                .replace(/<div\s+style=["']page-break-after\s*:\s*always;?["']\s*>\s*<\/div>/gi, '\n\n---\n\n');
+    });
 }
 function renderWord() {
     var input = _smartQuotes(translateMathSymbols(document.getElementById('word-input').value));
     // ★ V7.9: 预览输出统一走 sanitizePreviewHtml 轻量过滤
-    document.getElementById('word-preview').innerHTML = sanitizePreviewHtml(cleanupList(hrToVisual(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))));
+    document.getElementById('word-preview').innerHTML = sanitizePreviewHtml(cleanupList(hrToVisual(_markedParse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))));
 }
 function downloadWord() {
     var input = _smartQuotes(translateMathSymbols(document.getElementById('word-input').value));
     var filename = (extractEnglishFilename(input) || 'AI_Article') + '.docx';
     // ★ V8.4: 公文版式 → 直构 OOXML（字体/行距/页码精确可控）；常规版式 → 原 html-docx-js 链路
     if (WORD_MODE === 'gw') {
-        var html = cleanupList(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))));
+        var html = cleanupList(_markedParse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))));
         downloadGwDocx(html, filename);
         return;
     }
     downloadDocx(
-        cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))),
+        cleanupList(hrToPageBreak(_markedParse(_fixCjkEmphasis(disableMarkdownLists(preprocessPageBreaks(input)))))),
         filename,
         null, null,
         WORD_PGNUM   // ★ V8.5: 仅普通文章页的常规版式按页码选择器生成页脚
@@ -2770,7 +3423,7 @@ function downloadWord() {
 // ══════════════════════════════════════════════════════
 function renderExcel() {
     document.getElementById('excel-preview').innerHTML =
-        sanitizePreviewHtml(marked.parse(_fixCjkEmphasis(translateMathSymbols(document.getElementById('excel-input').value))));
+        sanitizePreviewHtml(_markedParse(_fixCjkEmphasis(translateMathSymbols(document.getElementById('excel-input').value))));
 }
 async function downloadExcel() {
     var previewEl = document.getElementById('excel-preview');
@@ -2783,7 +3436,7 @@ async function downloadExcel() {
         var input = document.getElementById('excel-input').value;
         var engName = (extractEnglishFilename(input) || 'AI_Complete_Table').substring(0, 80);
         var workbook = new ExcelJS.Workbook();
-        workbook.creator = 'AI 全能转换神器 V8.5'; workbook.created = new Date();
+        workbook.creator = 'AI 全能转换神器 V8.8'; workbook.created = new Date();
         var fixedSheetNames = ['语块', '单词'], usedSheetNames = {};
         Array.from(tables).forEach(function (table, i) {
             var parsed = tableToArray(table);
@@ -2791,9 +3444,17 @@ async function downloadExcel() {
             var titleText = '', prev = table.previousElementSibling;
             while (prev) { if (/^H[1-6]$/.test(prev.tagName)) { titleText = prev.textContent.trim(); break; } prev = prev.previousElementSibling; }
             if (!titleText) titleText = '表格' + (i + 1);
-            var wsName = i < fixedSheetNames.length ? fixedSheetNames[i] : (titleText.replace(/[:\\\/\?\*\[\]]/g, '').replace(/\s+/g, ' ').trim().substring(0, 28).trim() || ('Sheet' + (i + 1)));
-            var suffix = 2; while (usedSheetNames[wsName]) { wsName = wsName.replace(/_\d+$/, '') + '_' + suffix; suffix++; }
-            usedSheetNames[wsName] = true;
+            // ★ V8.6: Sheet 名校验补全 —— 大小写不敏感去重（ExcelJS 会抛错）、追加后缀仍守
+            //   31 字符上限、剥离首尾单/双引号（Excel 禁止以引号开头）
+            var baseName = i < fixedSheetNames.length ? fixedSheetNames[i]
+                : (titleText.replace(/[:\\\/\?\*\[\]]/g, '').replace(/^["']+|["']+$/g, '').replace(/\s+/g, ' ').trim().substring(0, 28).trim() || ('Sheet' + (i + 1)));
+            var wsName = baseName, suffix = 2;
+            while (usedSheetNames[wsName.toLowerCase()]) {
+                var tail = '_' + suffix;
+                wsName = baseName.substring(0, 31 - tail.length).trim() + tail;
+                suffix++;
+            }
+            usedSheetNames[wsName.toLowerCase()] = true;
             buildExcelWorksheet(workbook.addWorksheet(wsName), titleText, parsed);
         });
         if (workbook.worksheets.length === 0) { alert('所有检测到的表格均为空，无法生成 Excel 文件。'); return; }
@@ -2822,7 +3483,8 @@ function extractPureEnglish(rawText) {
     var lines = rawText.split('\n'), result = [];
     var cnCharRegex = /[\u4e00-\u9fa5\u3400-\u4DBF]/;
     var cnCharGlobal = /[\u4e00-\u9fa5\u3400-\u4DBF]/g;
-    var cnPunctuationRegex = /[\u3000-\u303F\uFF00-\uFFEF\u2018\u2019\u201C\u201D\u2026\u00B7]/g;
+    // ★ V8.6: 弯引号/撇号不再当中文标点删除（It's → It s 的误伤修复）；空引号对在混排行分支清理
+    var cnPunctuationRegex = /[\u3000-\u303F\uFF00-\uFFEF\u2026\u00B7]/g;
     lines.forEach(function (line) {
         var trimmed = line.trim();
         if (!trimmed) { result.push(''); return; }
@@ -2832,7 +3494,7 @@ function extractPureEnglish(rawText) {
         } else {
             var engCount = (line.match(/[a-zA-Z]/g) || []).length;
             if (engCount >= 3) {
-                var cleaned = line.replace(cnCharGlobal, ' ').replace(cnPunctuationRegex, ' ').replace(/^#+\s*/g, '').replace(/\*\*/g, '').replace(/\*/g, '').replace(/^[-*]\s+/g, '').replace(/^\d+\.\s+/g, '').replace(/\(\s*\)|\[\s*\]/g, '').replace(/\s{2,}/g, ' ').trim();
+                var cleaned = line.replace(cnCharGlobal, ' ').replace(cnPunctuationRegex, ' ').replace(/“\s*”/g, ' ').replace(/‘\s*’/g, ' ').replace(/^#+\s*/g, '').replace(/\*\*/g, '').replace(/\*/g, '').replace(/^[-*]\s+/g, '').replace(/^\d+\.\s+/g, '').replace(/\(\s*\)|\[\s*\]/g, '').replace(/\s{2,}/g, ' ').trim();
                 if (cleaned && /[a-zA-Z]/.test(cleaned)) result.push(cleaned);
             }
         }
@@ -2846,7 +3508,8 @@ function extractEnglishKeepMd(rawText) {
     var lines = rawText.split('\n'), result = [];
     var cnCharRegex = /[\u4e00-\u9fa5\u3400-\u4DBF]/;
     var cnCharGlobal = /[\u4e00-\u9fa5\u3400-\u4DBF]/g;
-    var cnPunctuationRegex = /[\u3000-\u303F\uFF00-\uFFEF\u2018\u2019\u201C\u201D\u2026\u00B7]/g;
+    // ★ V8.6: 弯引号/撇号不再当中文标点删除（It's → It s 的误伤修复）
+    var cnPunctuationRegex = /[\u3000-\u303F\uFF00-\uFFEF\u2026\u00B7]/g;
     lines.forEach(function (line) {
         var trimmed = line.trim();
         if (!trimmed) { result.push(''); return; }
@@ -2855,7 +3518,8 @@ function extractEnglishKeepMd(rawText) {
         } else {
             var engCount = (line.match(/[a-zA-Z]/g) || []).length;
             if (engCount >= 3) {
-                var cleaned = line.replace(cnCharGlobal, ' ').replace(cnPunctuationRegex, ' ');
+                var cleaned = line.replace(cnCharGlobal, ' ').replace(cnPunctuationRegex, ' ')
+                    .replace(/“\s*”/g, ' ').replace(/‘\s*’/g, ' ');   // ★ V8.6: 中文删除后残留的空引号对一并清理
                 // ★ V8.1: 成对匹配修复加粗标记内侧空格（「** 概述 ** Overview」→「**概述** Overview」）；
                 //   刻意不用全局 \*\*\s+ 正则 —— 会把「**A** and **B**」的段间空格一并吃掉
                 cleaned = cleaned.replace(/\*\*([^*\n]+?)\*\*/g, function (mAll, inner) {
@@ -2873,14 +3537,14 @@ function smartExtractEnglish(rawText) { return extractEnglishKeepMd(rawText); }
 function renderSplit() {
     var rawText = translateMathSymbols(document.getElementById('split-input').value);
     document.getElementById('split-preview').innerHTML =
-        sanitizePreviewHtml(cleanupList(hrToVisual(marked.parse(_fixCjkEmphasis(disableMarkdownLists(smartExtractEnglish(rawText)))))) +
+        sanitizePreviewHtml(cleanupList(hrToVisual(_markedParse(_fixCjkEmphasis(disableMarkdownLists(smartExtractEnglish(rawText)))))) +
         '<div class="page-break-line"></div>' +
-        cleanupList(hrToVisual(marked.parse(_fixCjkEmphasis(disableMarkdownLists(rawText))))));
+        cleanupList(hrToVisual(_markedParse(_fixCjkEmphasis(disableMarkdownLists(rawText))))));
 }
 function downloadSplitWord() {
     var rawText = translateMathSymbols(document.getElementById('split-input').value);
-    var p1 = cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(smartExtractEnglish(rawText))))));
-    var p2 = cleanupList(hrToPageBreak(marked.parse(_fixCjkEmphasis(disableMarkdownLists(rawText)))));
+    var p1 = cleanupList(hrToPageBreak(_markedParse(_fixCjkEmphasis(disableMarkdownLists(smartExtractEnglish(rawText))))));
+    var p2 = cleanupList(hrToPageBreak(_markedParse(_fixCjkEmphasis(disableMarkdownLists(rawText)))));
     downloadDocx(p1 + WORD_PB + p2, (extractEnglishFilename(rawText) || 'Bilingual_Split_Doc') + '.docx');
 }
 
@@ -2933,7 +3597,8 @@ function _getChunkPresets() {
     try { var r = localStorage.getItem(CHUNK_PRESETS_STORAGE_KEY); return r ? JSON.parse(r) : {}; } catch (e) { return {}; }
 }
 function _putChunkPresets(obj) {
-    try { localStorage.setItem(CHUNK_PRESETS_STORAGE_KEY, JSON.stringify(obj)); } catch (e) {}
+    // ★ V8.6: 返回写入结果 —— 空间已满/被禁用时调用方给出提示，不再静默失败
+    try { localStorage.setItem(CHUNK_PRESETS_STORAGE_KEY, JSON.stringify(obj)); return true; } catch (e) { return false; }
 }
 
 /* ---- 刷新下拉列表 ---- */
@@ -3010,7 +3675,7 @@ function saveChunkLimitPreset() {
     if (presets[name] !== undefined && !confirm('「' + name + '」已存在，是否覆盖？')) return;
 
     presets[name] = val;
-    _putChunkPresets(presets);
+    if (!_putChunkPresets(presets)) { alert('⚠️ 预设保存失败：浏览器本地存储不可用或空间已满（隐身模式 / 禁用存储时会出现）。'); return; }
 
     // 同时把当前值写入"上次使用"
     try { localStorage.setItem(CHUNK_LIMIT_STORAGE_KEY, String(val)); } catch (e) {}
@@ -3087,7 +3752,8 @@ function splitIntoSentences(text) {
         var p = paragraphs[i];
         if (!p) continue;
         if (/^\n+$/.test(p)) { tokens.push(p); continue; }
-        var reSent = new RegExp('(.*?(?:[.!?]+["\u201C\u201D\u2018\u2019' + "'" + ')\\]]*|[\u3002\uff01\uff1f]+[\u300d\u300f\u201C\u201D\u2018\u2019\u3010\u3011\u300b]*|\u2026+))(?:\\s+|(?=[^\\s])|$)', 'g');
+        // ★ V8.6: 句点后跟数字不再断句（3.14 / 192.168.0.1 一类小数与 IP 不被劈开）
+        var reSent = new RegExp('(.*?(?:[.!?]+["\u201C\u201D\u2018\u2019' + "'" + ')\\]]*(?![\\d])|[\u3002\uff01\uff1f]+[\u300d\u300f\u201C\u201D\u2018\u2019\u3010\u3011\u300b]*|\u2026+))(?:\\s+|(?=[^\\s])|$)', 'g');
         var lastIndex = 0, sMatch;
         while ((sMatch = reSent.exec(p)) !== null) {
             if (sMatch[0].length === 0) { reSent.lastIndex++; continue; }
@@ -3096,17 +3762,60 @@ function splitIntoSentences(text) {
         var remaining = p.slice(lastIndex);
         if (remaining) tokens.push(remaining);
     }
-    return tokens;
+    // ★ V8.6: 缩写句点不再断句 —— Dr. / Mr. / e.g. / i.e. / U.S. / a.m. 等与人名首字母缩写
+    var ABBR_TAIL_RE = /(?:^|[\s(\u201C\u2018"'])(?:Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|Mt|No|Fig|Eq|vs|etc|approx|Inc|Ltd|Co|Dept|Univ|U\.S|U\.K|a\.m|p\.m|e\.g|i\.e)\.\s*$/i;
+    function isInitialTail(tk) { return /(?:^|[\s])(?:[A-Za-z]\.)\s*$/.test(tk); }
+    var merged = [];
+    for (var t = 0; t < tokens.length; t++) {
+        var tk = tokens[t];
+        var nxt = tokens[t + 1];
+        var canMerge = !!nxt && nxt.length > 0 && !/^\n+$/.test(nxt);
+        if (canMerge && (ABBR_TAIL_RE.test(tk) || (isInitialTail(tk) && isInitialTail(nxt)))) {
+            tokens[t + 1] = tk + nxt;      // 缩写句点并入下一片段（句点后的空白已含在 token 内）
+            continue;
+        }
+        merged.push(tk);
+    }
+    return merged;
 }
 function chunkSentences(tokens, maxLen) {
     var chunks = [], current = '';
     for (var i = 0; i < tokens.length; i++) {
         var token = tokens[i];
+        if (token.length > maxLen) {
+            // ★ V8.6: 超长单句（无标点长文）按逗号/分号/空格二次切分，不再整段甩出超限块
+            // ★ V8.7: 超长纯换行 token（连续 >maxLen 个换行）直接丢弃，不再产出空段
+            if (current.trim()) { chunks.push(current.trim()); current = ''; }
+            if (token.trim()) _splitOverlong(token, maxLen, chunks);
+            continue;
+        }
         if (current.length + token.length <= maxLen) { current += token; }
         else { if (current.trim()) chunks.push(current.trim()); current = token; }
     }
     if (current.trim()) chunks.push(current.trim());
     return chunks;
+}
+function _splitOverlong(token, maxLen, chunks) {
+    var buf = '';
+    // ★ V8.7: push 前统一判空 —— 切点后只剩空白（纯换行 token）时不再产出 "" 空段
+    function pushNonEmpty(s) { s = s.trim(); if (s) chunks.push(s); }
+    for (var i = 0; i < token.length; i++) {
+        buf += token.charAt(i);
+        if (buf.length >= maxLen) {
+            var cut = -1;
+            for (var j = buf.length - 1; j >= Math.max(0, buf.length - 300); j--) {
+                if (/[,;:、，；：\s]/.test(buf.charAt(j))) { cut = j; break; }
+            }
+            if (cut >= Math.floor(maxLen * 0.5)) {
+                pushNonEmpty(buf.substring(0, cut + 1));
+                buf = buf.substring(cut + 1);
+            } else {
+                pushNonEmpty(buf);
+                buf = '';
+            }
+        }
+    }
+    pushNonEmpty(buf);
 }
 function processVoiceover() {
     var raw = document.getElementById('voiceover-input').value;
@@ -3126,17 +3835,17 @@ function processVoiceover() {
     var chunks = chunkSentences(splitIntoSentences(targetText), MAX_CHUNK);
     _chunkState.count = chunks.length;   // ★ V8.0: 供 updateChunkMeta 同步刷新底部统计
     totalInfo.textContent = '共 ' + chunks.length + ' 段';
-    countBar.textContent = '✅ 总字符：' + targetText.length + ' | 已切割为 ' + chunks.length + ' 段（每段上限 ' + MAX_CHUNK.toLocaleString() + ' 字符）';
+    countBar.textContent = '✅ 总字符：' + targetText.length.toLocaleString() + ' | 已切割为 ' + chunks.length + ' 段（每段上限 ' + MAX_CHUNK.toLocaleString() + ' 字符）';
     countBar.classList.add('show');
     chunksArea.innerHTML = '';
     var nearLimit = Math.floor(MAX_CHUNK * 0.92);
     chunks.forEach(function (chunk, idx) {
-        var len = chunk.length, isNear = len > nearLimit;
+        var len = chunk.length, over = len > MAX_CHUNK, isNear = !over && len > nearLimit;
         var block = document.createElement('div'); block.className = 'chunk-block';
         var safe = chunk.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         block.innerHTML =
             '<div class="chunk-header"><span class="chunk-label">📄 第 ' + (idx + 1) + ' 段</span>' +
-            '<span class="chunk-meta' + (isNear ? ' warn' : '') + '" id="meta-' + idx + '">' + len.toLocaleString() + ' 字符' + (isNear ? ' ⚠️ 接近上限' : '') + '</span></div>' +
+            '<span class="chunk-meta' + (over || isNear ? ' warn' : '') + '" id="meta-' + idx + '">' + len.toLocaleString() + ' 字符' + (over ? ' ⚠️ 已超上限' : (isNear ? ' ⚠️ 接近上限' : '')) + '</span></div>' +
             '<textarea class="chunk-textarea" id="chunk-' + idx + '" oninput="updateChunkMeta(' + idx + ')">' + safe + '</textarea>' +
             '<div class="chunk-footer"><span class="char-live" id="char-live-' + idx + '">编辑后字符数将实时更新</span>' +
             '<button class="copy-btn" id="copy-btn-' + idx + '" onclick="copyChunk(' + idx + ')">📋 复制此段</button></div>';
@@ -3146,9 +3855,9 @@ function processVoiceover() {
 function updateChunkMeta(idx) {
     var ta = document.getElementById('chunk-' + idx), meta = document.getElementById('meta-' + idx), live = document.getElementById('char-live-' + idx);
     if (!ta || !meta) return;
-    var len = ta.value.length, nearLimit = Math.floor(MAX_CHUNK * 0.92), isNear = len > nearLimit;
-    meta.textContent = len.toLocaleString() + ' 字符' + (isNear ? ' ⚠️ 接近上限' : '');
-    meta.className = 'chunk-meta' + (isNear ? ' warn' : '');
+    var len = ta.value.length, nearLimit = Math.floor(MAX_CHUNK * 0.92), over = len > MAX_CHUNK, isNear = !over && len > nearLimit;
+    meta.textContent = len.toLocaleString() + ' 字符' + (over ? ' ⚠️ 已超上限' : (isNear ? ' ⚠️ 接近上限' : ''));
+    meta.className = 'chunk-meta' + (over || isNear ? ' warn' : '');
     if (live) live.textContent = '（已编辑）' + len.toLocaleString() + ' 字符';
     // ★ V8.0: 同步刷新底部总字符统计
     var countBar = document.getElementById('chunk-count-bar');
@@ -3161,11 +3870,35 @@ function updateChunkMeta(idx) {
 function copyChunk(idx) {
     var ta = document.getElementById('chunk-' + idx), btn = document.getElementById('copy-btn-' + idx);
     if (!ta) return;
-    navigator.clipboard.writeText(ta.value).then(function () { showCopied(btn); }).catch(function () { ta.select(); document.execCommand('copy'); showCopied(btn); });
+    // ★ V8.6: ①clipboard API 不存在时不再抛 TypeError；②execCommand 失败时提示手动复制，不再假报成功
+    // ★ V8.8: 失败分支恢复定时器同样挂到按钮自身（与 showCopied 一致），连点互不干扰
+    function legacyCopy() {
+        var copied = false;
+        try { ta.select(); copied = document.execCommand('copy'); } catch (e) { copied = false; }
+        if (copied) { showCopied(btn); return; }
+        if (btn) {
+            if (btn._copiedTimer) clearTimeout(btn._copiedTimer);
+            btn.textContent = '⚠️ 复制失败，请手动复制';
+            btn._copiedTimer = setTimeout(function () {
+                btn._copiedTimer = null;
+                if (btn) { btn.innerHTML = '📋 复制此段'; btn.classList.remove('copied'); }
+            }, 2000);
+        }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ta.value).then(function () { showCopied(btn); }).catch(legacyCopy);
+    } else legacyCopy();
 }
+// ★ V8.8: 恢复定时器挂到按钮自身 —— 旧版全局 _showCopiedTimer 在 2 秒内连点另一段的
+//   复制按钮时会把前一个按钮的恢复定时器清掉，前一个按钮永久卡在「✅ 已复制！」
 function showCopied(btn) {
+    if (!btn) return;
     btn.textContent = '✅ 已复制！'; btn.classList.add('copied');
-    setTimeout(function () { btn.innerHTML = '📋 复制此段'; btn.classList.remove('copied'); }, 2000);
+    if (btn._copiedTimer) clearTimeout(btn._copiedTimer);
+    btn._copiedTimer = setTimeout(function () {
+        btn._copiedTimer = null;
+        btn.innerHTML = '📋 复制此段'; btn.classList.remove('copied');
+    }, 2000);
 }
 
 // ══════════════════════════════════════════════════════
@@ -3259,9 +3992,15 @@ function synthesizeCompose() {
     // ★ V8.1: 状态条改走 _setComposeStatus —— 成功/失败样式统一管理，不再分散且无残留
     function ok() { _setComposeStatus('✅ 已合成并复制到剪贴板！共 ' + result.length.toLocaleString() + ' 字符。', false); }
     function fail() { _setComposeStatus('⚠️ 已合成（剪贴板复制失败，请手动复制下方文本）。', true); }
+    // ★ V8.6: execCommand('copy') 检查返回值 —— 复制失败时不再误报「已复制」
+    function legacyCopy() {
+        var copied = false;
+        try { resultArea.select(); copied = document.execCommand('copy'); } catch (e) { copied = false; }
+        if (copied) ok(); else fail();
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(result).then(ok).catch(function () { try { resultArea.select(); document.execCommand('copy'); ok(); } catch (e) { fail(); } });
-    } else { try { resultArea.select(); document.execCommand('copy'); ok(); } catch (e) { fail(); } }
+        navigator.clipboard.writeText(result).then(ok).catch(legacyCopy);
+    } else legacyCopy();
 }
 
 // ══════════════════════════════════════════════════════
@@ -3269,7 +4008,9 @@ function synthesizeCompose() {
 // ══════════════════════════════════════════════════════
 var SAVE_KEY = 'ai_converter_saved_templates';
 function _getSavedTemplates() { try { var r = localStorage.getItem(SAVE_KEY); return r ? JSON.parse(r) : {}; } catch (e) { return {}; } }
-function _putSavedTemplates(obj) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(obj)); } catch (e) {} }
+function _putSavedTemplates(obj) {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(obj)); return true; } catch (e) { return false; }   // ★ V8.6: 失败上报调用方
+}
 function _loadSavedTemplateList() {
     var sel = document.getElementById('saved-templates-select'); if (!sel) return;
     var saved = _getSavedTemplates(), names = Object.keys(saved).sort();
@@ -3289,7 +4030,8 @@ function saveTemplate() {
         v: 2, main: ta.value,
         inserts: _getInsertBlocks().map(function (b) { var x = b.querySelector('textarea'); return x ? x.value : ''; })
     };
-    _putSavedTemplates(saved); _loadSavedTemplateList();
+    if (!_putSavedTemplates(saved)) { alert('⚠️ 指令保存失败：浏览器本地存储不可用或空间已满。'); return; }
+    _loadSavedTemplateList();
     var sel = document.getElementById('saved-templates-select'); if (sel) sel.value = name;
     nameInput.value = ''; _showSaveStatus('✅ 「' + name + '」已保存（含插入段内容）！');
 }
@@ -3299,7 +4041,11 @@ function loadTemplate() {
     var name = sel.value; if (!name) { alert('请先从下拉列表中选择一个已保存的指令。'); return; }
     var saved = _getSavedTemplates(); var item = saved[name];
     if (!item) { alert('找不到该指令，可能已被删除。'); _loadSavedTemplateList(); return; }
-    if (ta.value.trim() && !confirm('主模板当前有内容，加载后将被覆盖，确认继续？')) return;
+    // ★ V8.6: 插入段有内容时同样提示覆盖（旧版只检查主模板）；inserts 非数组（损坏数据）回退空数组
+    var curHasContent = !!(ta.value.trim() || _getInsertBlocks().some(function (b) {
+        var x = b.querySelector('textarea'); return x && x.value.trim();
+    }));
+    if (curHasContent && !confirm('当前主模板/插入段有内容，加载后将被覆盖，确认继续？')) return;
     // ★ V8.1: 旧格式仅含主模板 —— 清空残留插入段并重置计数器，恢复默认 2 个空插入段
     if (typeof item === 'string') {
         ta.value = item;
@@ -3308,6 +4054,9 @@ function loadTemplate() {
         _composeInsertCounter = 0;
         addComposeBlock(true);
         addComposeBlock(true);
+        // ★ V8.8: 旧格式分支同样清空旧合成结果 —— v2 分支 V8.7 已清，本分支漏清，
+        //   加载旧模板后仍显示上一个模板的产物误导用户
+        var legacyResult = document.getElementById('compose-result'); if (legacyResult) legacyResult.value = '';
         _setComposeStatus('📂 「' + name + '」已加载到主模板（旧格式，插入段已重置为默认 2 个）。');
         return;
     }
@@ -3315,10 +4064,13 @@ function loadTemplate() {
     ta.value = item.main || '';
     var container = document.getElementById('compose-blocks-insert');
     if (container) container.innerHTML = '';
-    (item.inserts || []).forEach(function () { addComposeBlock(true); });
+    var inserts = Array.isArray(item.inserts) ? item.inserts : [];
+    inserts.forEach(function () { addComposeBlock(true); });
     var blocks = _getInsertBlocks();
-    (item.inserts || []).forEach(function (v2, i2) { var x = blocks[i2] && blocks[i2].querySelector('textarea'); if (x) x.value = v2; });
-    _showSaveStatus('📂 「' + name + '」已加载（主模板 + ' + (item.inserts || []).length + ' 个插入段）。');
+    inserts.forEach(function (v2, i2) { var x = blocks[i2] && blocks[i2].querySelector('textarea'); if (x) x.value = v2; });
+    // ★ V8.7: 加载新模板后清空旧合成结果 —— 不再显示上一个模板的产物误导用户
+    var oldResult = document.getElementById('compose-result'); if (oldResult) oldResult.value = '';
+    _showSaveStatus('📂 「' + name + '」已加载（主模板 + ' + inserts.length + ' 个插入段）。');
 }
 function deleteTemplate() {
     var sel = document.getElementById('saved-templates-select'); if (!sel) return;
@@ -3328,6 +4080,7 @@ function deleteTemplate() {
     _showSaveStatus('🗑️ 「' + name + '」已删除。');
 }
 // ★ V8.1: 统一管理 #compose-status —— 文本/颜色/背景/边框每次全量设置，任何分支切换都无样式残留
+var _composeStatusTimer = null;   // ★ V8.6: 清除上一次定时器 —— 连续操作时新提示不再被旧定时器提前隐藏
 function _setComposeStatus(msg, isError) {
     var el = document.getElementById('compose-status'); if (!el) return;
     el.textContent = msg;
@@ -3335,7 +4088,8 @@ function _setComposeStatus(msg, isError) {
     el.style.color = isError ? '#d83b01' : '#107C10';
     el.style.background = isError ? '#fdebe9' : '#e8f5e9';
     el.style.borderColor = isError ? '#f4b8ae' : '#a5d6a7';
-    setTimeout(function () { el.style.display = 'none'; }, isError ? 5000 : 3500);
+    if (_composeStatusTimer) clearTimeout(_composeStatusTimer);
+    _composeStatusTimer = setTimeout(function () { el.style.display = 'none'; _composeStatusTimer = null; }, isError ? 5000 : 3500);
 }
 function _showSaveStatus(msg) { _setComposeStatus(msg, false); }
 
@@ -3343,6 +4097,10 @@ function _showSaveStatus(msg) { _setComposeStatus(msg, false); }
 // DOMContentLoaded 初始化
 // ══════════════════════════════════════════════════════
 document.addEventListener('DOMContentLoaded', function () {
+    // ★ V8.6: marked 配置初始化提前 —— 不再等全部 CDN（含较慢的 exceljs / html2canvas）加载完；
+    //   渲染函数经 _markedParse 兜底未就绪情形
+    if (typeof marked !== 'undefined') { try { marked.use({ breaks: true, gfm: true }); } catch (e) {} }
+
     // 文本切割粘贴处理
     var voInput = document.getElementById('voiceover-input');
     if (voInput) voInput.addEventListener('paste', function () { setTimeout(function () { voInput.setSelectionRange(0, 0); voInput.scrollTop = 0; }, 10); });
